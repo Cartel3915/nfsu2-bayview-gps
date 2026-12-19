@@ -2,12 +2,12 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "author": "HC88",
   "games": [
     "ug2"
   ],
-  "description": "Waze-style road map of Bayview with your car, speed and GPS target.",
+  "description": "Waze-style Bayview map with your car, speed, area names and turn-by-turn route to your GPS target.",
   "layer": "overlay",
   "entry": "index.html",
   "feeds": [
@@ -177,6 +177,45 @@
       "type": "color",
       "default": "#33ccff",
       "group": "Look"
+    },
+    {
+      "key": "route",
+      "label": "Show route to GPS target",
+      "type": "bool",
+      "default": true,
+      "group": "Navigation"
+    },
+    {
+      "key": "routeMode",
+      "label": "Route type",
+      "type": "select",
+      "options": [
+        {
+          "value": "fastest",
+          "label": "Fastest"
+        },
+        {
+          "value": "shortest",
+          "label": "Shortest"
+        }
+      ],
+      "default": "fastest",
+      "group": "Navigation",
+      "showIf": {
+        "key": "route",
+        "eq": true
+      }
+    },
+    {
+      "key": "showTurn",
+      "label": "Show next turn, time and distance",
+      "type": "bool",
+      "default": true,
+      "group": "Navigation",
+      "showIf": {
+        "key": "route",
+        "eq": true
+      }
     },
     {
       "key": "learn",

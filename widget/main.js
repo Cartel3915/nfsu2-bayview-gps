@@ -58,6 +58,185 @@ function placeAt(x, y) {
   return { d: D.district[k] || '', n: D.names[k] || '' };
 }
 
+// ---- Routing: road graph + A* (fastest / shortest) ------------------------
+// Nodes are the road points. Edges: along each piece, piece ends snapped to the
+// nearest point of another piece (junctions), and links between parallel lanes.
+const SPEED = [12, 17, 24, 38];            // m/s typical speed by class: minor, local, main, highway
+const RG = (() => {
+  let n = 0;
+  for (const f of roads.segs) n += (f.length - 1) / 4;
+  const X = new Float32Array(n), Y = new Float32Array(n), C = new Uint8Array(n), H = new Float32Array(n);
+  const seg = new Int32Array(n), junc = new Uint8Array(n);
+  const ends = [];
+  let i = 0, s = 0;
+  for (const f of roads.segs) {
+    const m = (f.length - 1) / 4, start = i;
+    for (let k = 0; k < m; k++, i++) {
+      X[i] = f[1 + k * 4]; Y[i] = f[2 + k * 4]; C[i] = f[0]; seg[i] = s;
+      const a = Math.max(0, k - 1), b = Math.min(m - 1, k + 1);
+      H[i] = Math.atan2(f[2 + b * 4] - f[2 + a * 4], f[1 + b * 4] - f[1 + a * 4]);
+    }
+    ends.push(start, i - 1);
+    s++;
+  }
+  const G = 10, gk = (x, y) => Math.floor(x / G) * 100000 + Math.floor(y / G);
+  const cell = new Map();
+  for (let k = 0; k < n; k++) addTo(cell, gk(X[k], Y[k]), k);
+  const near = (x, y, r, fn) => {
+    const c = Math.ceil(r / G), bx = Math.floor(x / G), by = Math.floor(y / G);
+    for (let dx = -c; dx <= c; dx++) for (let dy = -c; dy <= c; dy++) {
+      const a = cell.get((bx + dx) * 100000 + by + dy);
+      if (a) for (const k of a) fn(k);
+    }
+  };
+  const adj = Array.from({ length: n }, () => []);       // [node, length, penalty]
+  const link = (a, b, pen) => {
+    const L = Math.hypot(X[a] - X[b], Y[a] - Y[b]);
+    adj[a].push(b, L, pen); adj[b].push(a, L, pen);
+  };
+  for (let k = 0; k + 1 < n; k++) if (seg[k] === seg[k + 1]) link(k, k + 1, 0);
+  for (const e of ends) {                                 // junctions
+    const best = new Map();
+    near(X[e], Y[e], 9, (k) => {
+      if (seg[k] === seg[e]) return;
+      const d = Math.hypot(X[k] - X[e], Y[k] - Y[e]);
+      if (d <= 9 && d < (best.get(seg[k])?.[1] ?? Infinity)) best.set(seg[k], [k, d]);
+    });
+    for (const [k] of best.values()) { link(e, k, 0); junc[e] = 1; junc[k] = 1; }
+  }
+  for (let k = 0; k < n; k += 3) {                        // parallel lanes (lane change, U-turn)
+    let bk = -1, bd = 8;
+    near(X[k], Y[k], 8, (j) => {
+      if (seg[j] === seg[k]) return;
+      const da = Math.abs(Math.sin(H[j] - H[k]));         // parallel or opposite
+      const d = Math.hypot(X[j] - X[k], Y[j] - Y[k]);
+      if (da < 0.35 && d < bd) { bd = d; bk = j; }
+    });
+    if (bk >= 0) link(k, bk, 4);
+  }
+  return { n, X, Y, C, adj, junc, seg, near };
+})();
+
+function nearestNode(x, y, r = 60) {
+  let best = -1, bd = r;
+  RG.near(x, y, r, (k) => { const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y); if (d < bd) { bd = d; best = k; } });
+  return best;
+}
+
+// A* with a binary heap. Returns node list or null.
+function findRoute(from, to, fastest, yaw) {
+  const { n, X, Y, C, adj } = RG;
+  const g = new Float64Array(n).fill(Infinity), prev = new Int32Array(n).fill(-1);
+  const heap = [], hk = [];
+  const hmax = fastest ? 1 / SPEED[3] : 1;
+  const push = (v, f) => {
+    let i = heap.length; heap.push(v); hk.push(f);
+    while (i) { const p = (i - 1) >> 1; if (hk[p] <= f) break; heap[i] = heap[p]; hk[i] = hk[p]; i = p; }
+    heap[i] = v; hk[i] = f;
+  };
+  const pop = () => {
+    const top = heap[0], v = heap.pop(), f = hk.pop();
+    if (heap.length) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= heap.length) break;
+        if (c + 1 < heap.length && hk[c + 1] < hk[c]) c++;
+        if (hk[c] >= f) break;
+        heap[i] = heap[c]; hk[i] = hk[c]; i = c;
+      }
+      heap[i] = v; hk[i] = f;
+    }
+    return top;
+  };
+  const tx = X[to], ty = Y[to];
+  g[from] = 0; push(from, 0);
+  let seen = 0;
+  while (heap.length) {
+    const u = pop();
+    if (u === to) break;
+    if (++seen > 400000) return null;
+    const a = adj[u];
+    for (let i = 0; i < a.length; i += 3) {
+      const v = a[i];
+      const cost = fastest ? a[i + 1] / SPEED[Math.min(C[u], C[v])] + a[i + 2] : a[i + 1] + a[i + 2] * 10;
+      let nd = g[u] + cost;
+      if (u === from && yaw !== undefined &&                // starting backwards costs a U-turn
+        (X[v] - X[u]) * Math.cos(yaw) + (Y[v] - Y[u]) * Math.sin(yaw) < 0) nd += fastest ? 12 : 120;
+      if (nd < g[v]) { g[v] = nd; prev[v] = u; push(v, nd + Math.hypot(X[v] - tx, Y[v] - ty) * hmax); }
+    }
+  }
+  if (prev[to] < 0 && from !== to) return null;
+  const path = [];
+  for (let v = to; v >= 0; v = prev[v]) path.push(v);
+  return path.reverse();
+}
+
+// Active route state
+const R = { path: null, pts: null, cum: null, time: null, turns: [], target: null, mode: '', at: 0, last: -1e9 };
+
+function buildRoute(path) {
+  const { X, Y, C, junc, seg } = RG, m = path.length;
+  const pts = new Float32Array(m * 2), cum = new Float32Array(m), time = new Float32Array(m);
+  for (let i = 0; i < m; i++) {
+    pts[i * 2] = X[path[i]]; pts[i * 2 + 1] = Y[path[i]];
+    if (i) {
+      const L = Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+      cum[i] = cum[i - 1] + L;
+      time[i] = time[i - 1] + L / SPEED[Math.min(C[path[i]], C[path[i - 1]])];
+    }
+  }
+  // Heading change measured 25 m before and after each junction node.
+  const back = (i, d) => { let j = i; while (j > 0 && cum[i] - cum[j] < d) j--; return j; };
+  const fwd = (i, d) => { let j = i; while (j < m - 1 && cum[j] - cum[i] < d) j++; return j; };
+  const turns = [];
+  for (let i = 1; i < m - 1; i++) {
+    const sw = seg[path[i]] !== seg[path[i - 1]] || seg[path[i]] !== seg[path[i + 1]];
+    if (!junc[path[i]] && !sw) continue;
+    const a = back(i, 35), b = fwd(i, 35);
+    if (a === i || b === i) continue;
+    const h1 = Math.atan2(pts[i * 2 + 1] - pts[a * 2 + 1], pts[i * 2] - pts[a * 2]);
+    const h2 = Math.atan2(pts[b * 2 + 1] - pts[i * 2 + 1], pts[b * 2] - pts[i * 2]);
+    let d = h2 - h1;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    if (Math.abs(d) < 0.45) continue;                     // under ~26 deg: keep going
+    const last = turns[turns.length - 1];
+    if (last && cum[i] - cum[last.i] < 40) { if (Math.abs(d) > Math.abs(last.d)) { last.i = i; last.d = d; } continue; }
+    turns.push({ i, d });
+  }
+  return { pts, cum, time, turns };
+}
+
+function updateRoute(c, now) {
+  if (S.route === false || !c.gps || !c.gps.on) { R.path = null; R.target = null; return; }
+  const [px, py] = c.pos, [gx, gy] = c.gps.pos;
+  const mode = S.routeMode || 'fastest';
+  const moved = !R.target || Math.hypot(R.target[0] - gx, R.target[1] - gy) > 15 || R.mode !== mode;
+  let off = false;
+  if (R.path) {                                           // progress: nearest route point ahead
+    const { pts } = R, m = R.cum.length;
+    let bi = R.at, bd = Infinity;
+    for (let i = Math.max(0, R.at - 5); i < Math.min(m, R.at + 60); i++) {
+      const d = Math.hypot(pts[i * 2] - px, pts[i * 2 + 1] - py);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    R.at = bi;
+    off = bd > 35;
+  }
+  if ((moved || off || !R.path) && now - R.last > (R.path || moved ? 800 : 3000)) {
+    R.last = now; R.target = [gx, gy]; R.mode = mode;
+    const a = nearestNode(px, py, 80);
+    let b = nearestNode(gx, gy, 300);
+    if (b < 0) b = nearestNode(gx, gy, 1500);        // target far from any road: go as close as we can
+    const t0 = performance.now();
+    const path = a >= 0 && b >= 0 ? findRoute(a, b, mode === 'fastest', Math.abs(c.speed || 0) > 1 ? c.yaw : undefined) : null;
+    R.ms = performance.now() - t0;
+    if (path && path.length > 1) { Object.assign(R, buildRoute(path)); R.path = path; R.at = 0; }
+    else R.path = null;
+  }
+}
+
 // ---- Learned roads (driven where the map has no road) ----------------------
 const LEARN_KEY = 'learnedRoads.v1';
 let learned = [];             // [[x, y, x, y, ...], ...]
@@ -123,9 +302,9 @@ function surveySave(now) {
 // ---- Themes (Waze-like) --------------------------------------------------
 const THEMES = {
   night: { bg: '#1f2833', casing: '#0d1218', roads: ['#3b4858', '#71839a', '#d3dce6', '#f6b93b'],
-    hwCasing: '#6b4300', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
+    hwCasing: '#6b4300', route: '#4fb3ff', routeCasing: '#0b3d91', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
   day: { bg: '#e9edf1', casing: '#9aa7b5', roads: ['#d5dce3', '#ffffff', '#fff2a6', '#ffb02e'],
-    hwCasing: '#b87400', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
+    hwCasing: '#b87400', route: '#1a73e8', routeCasing: '#0b3d91', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
 };
 
 // ---- Tile cache --------------------------------------------------------------
@@ -329,6 +508,17 @@ function draw(c) {
     ctx.stroke();
   }
 
+  // Route line (Waze-style blue with a dark casing), from the car onward.
+  if (R.path) {
+    const { pts } = R, m = R.cum.length;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let i = R.at + 1; i < m; i++) ctx.lineTo(pts[i * 2], pts[i * 2 + 1]);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = T.routeCasing; ctx.lineWidth = 13 / s; ctx.stroke();
+    ctx.strokeStyle = T.route; ctx.lineWidth = 8 / s; ctx.stroke();
+  }
+
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const toScreen = (x, y) => {
     const dx = x - px, dy = y - py;
@@ -348,12 +538,83 @@ function draw(c) {
       tx = cx + dx * k; ty = cy + dy * k;
     }
     drawPin(tx, ty, T.pin);
-    setText(gpsDist, fmtDist(Math.hypot(c.gps.pos[0] - px, c.gps.pos[1] - py), c.units));
-    showDist = true;
+    if (!R.path || S.showTurn === false) {
+      setText(gpsDist, fmtDist(R.path ? R.cum[R.cum.length - 1] - R.cum[R.at] : Math.hypot(c.gps.pos[0] - px, c.gps.pos[1] - py), c.units));
+      showDist = true;
+    }
   }
   gpsDist.hidden = !showDist;
+  drawTurn(c);
 
   drawCar(cx, cy, rotate ? 0 : Math.PI / 2 - c.yaw, S.car || '#33ccff');
+}
+
+// Next-turn banner: arrow, distance to the turn, then time and distance left.
+const turnEl = $('turn'), turnIcon = $('turnIcon'), turnDist = $('turnDist'), turnText = $('turnText'), turnEta = $('turnEta');
+const tctx = turnIcon.getContext('2d');
+let lastIcon = '';
+function turnName(d) {
+  const a = Math.abs(d), side = d > 0 ? 'left' : 'right';
+  if (a > 2.6) return ['u', 'Make a U-turn'];
+  if (a > 1.95) return ['sharp-' + side, 'Sharp ' + side];
+  if (a > 1.0) return [side, 'Turn ' + side];
+  return ['slight-' + side, 'Keep ' + side];
+}
+function drawIcon(kind) {
+  if (kind === lastIcon) return;
+  lastIcon = kind;
+  const g = tctx, k = turnIcon.width / 44;
+  g.setTransform(k, 0, 0, k, 0, 0);
+  g.clearRect(0, 0, 44, 44);
+  g.strokeStyle = '#ffffff'; g.fillStyle = '#ffffff'; g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (kind === 'arrive') {                                   // chequered flag
+    g.fillRect(12, 8, 3, 30);
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 4; q++) if ((r + q) % 2 === 0) g.fillRect(15 + q * 5, 8 + r * 5, 5, 5);
+    g.lineWidth = 1.5; g.strokeRect(15, 8, 20, 15);
+    return;
+  }
+  const ang = { straight: 0, u: Math.PI, left: -Math.PI / 2, right: Math.PI / 2, 'slight-left': -Math.PI / 4,
+    'slight-right': Math.PI / 4, 'sharp-left': -2.4, 'sharp-right': 2.4 }[kind] ?? 0;
+  g.beginPath();
+  if (kind === 'u') { g.moveTo(28, 38); g.lineTo(28, 18); g.arc(21, 18, 7, 0, Math.PI, true); g.lineTo(14, 28); g.stroke(); drawHead(g, 14, 32, Math.PI); return; }
+  g.moveTo(22, 40); g.lineTo(22, 24);
+  const ex = 22 + Math.sin(ang) * 13, ey = 24 - Math.cos(ang) * 13;
+  g.lineTo(ex, ey); g.stroke();
+  drawHead(g, ex, ey, ang);
+}
+function drawHead(g, x, y, ang) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  g.beginPath(); g.moveTo(0, -8); g.lineTo(8, 2); g.lineTo(-8, 2); g.closePath(); g.fill();
+  g.restore();
+}
+function fmtTime(sec) {
+  const m = Math.max(1, Math.round(sec / 60));
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
+}
+function drawTurn(c) {
+  const on = !!R.path && S.showTurn !== false;
+  turnEl.hidden = !on;
+  if (!on) return;
+  const m = R.cum.length, here = R.cum[R.at];
+  const next = R.turns.find((t) => t.i > R.at + 1);
+  const left = R.cum[m - 1] - here;
+  const k = Math.min(m - 1, R.at + 3), hx = R.pts[k * 2] - c.pos[0], hy = R.pts[k * 2 + 1] - c.pos[1];
+  const back = Math.abs(c.speed || 0) > 1 && Math.hypot(hx, hy) > 4 && hx * Math.cos(c.yaw) + hy * Math.sin(c.yaw) < -0.5 * Math.hypot(hx, hy);
+  if (back) {
+    drawIcon('u');
+    setText(turnDist, 'Now');
+    setText(turnText, 'Make a U-turn');
+  } else if (next && R.cum[next.i] - here < left - 30) {
+    const [kind, text] = turnName(next.d);
+    drawIcon(kind);
+    setText(turnDist, fmtDist(R.cum[next.i] - here, c.units));
+    setText(turnText, text);
+  } else {
+    drawIcon(left < 60 ? 'arrive' : 'straight');
+    setText(turnDist, fmtDist(left, c.units));
+    setText(turnText, left < 60 ? 'Arriving' : 'To destination');
+  }
+  setText(turnEta, `${fmtTime(R.time[m - 1] - R.time[R.at])} · ${fmtDist(left, c.units)}`);
 }
 
 function drawPin(x, y, color) {
@@ -420,6 +681,7 @@ function drawBar(c) {
   if (S.showCoords) {
     if (t) t += '  ·  ';
     const deg = Math.round(((c.yaw * 180 / Math.PI) % 360 + 360) % 360);
+    if (R.path) t += `route ${R.ms.toFixed(0)} ms  `;
     t += `x ${c.pos[0].toFixed(0)}  y ${c.pos[1].toFixed(0)}  z ${(c.pos[2] || 0).toFixed(0)}  ${deg}°`;
   }
   setText(info, t);
@@ -434,6 +696,7 @@ w.on('car', (c) => {
   saveLearned(performance.now());
   surveyStep(c);
   surveySave(performance.now());
+  updateRoute(c, performance.now());
   draw(c);
   drawBar(c);
 });

@@ -15,6 +15,16 @@ html, body { margin: 0; background: transparent; pointer-events: none; }
   background: var(--pill); color: var(--fg); font: 700 14px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 #gpsDist[hidden] { display: none; }
 
+#turn { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px;
+  border-radius: 12px; background: #0d4fa3; color: #ffffff; box-shadow: 0 3px 10px rgba(0, 0, 0, .45); }
+#turn[hidden] { display: none; }
+#turnIcon { width: 44px; height: 44px; flex: none; }
+#turnBody { display: flex; flex-direction: column; min-width: 0; }
+#turnDist { font: 800 20px/1.1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#turnText { font: 700 13px/1.25 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#turnEta { font: 600 12px/1.25 system-ui, sans-serif; color: #dbe8ff; font-variant-numeric: tabular-nums; }
+#frame.circle #turn { left: 18%; right: 18%; top: 6%; }
+
 #bar { position: relative; display: flex; align-items: center; justify-content: center; margin-top: -22px; min-height: 44px; }
 #place { display: flex; flex-direction: column; align-items: center; max-width: 70%; padding: 5px 14px; border-radius: 12px;
   background: var(--pill); color: var(--fg); text-align: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }

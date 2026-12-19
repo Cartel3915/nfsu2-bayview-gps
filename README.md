@@ -6,6 +6,7 @@ A Waze-style GPS map widget for [Need for Speed: Underground 2 on the web](https
 - your car and the GPS target
 - the district and neighbourhood you're in (for example, "City Core / El Norte")
 - your speed
+- a route to your GPS target (fastest or shortest), with the next turn, the time left and the distance left
 
 It also has night and day themes, a 3D tilt, auto-zoom by speed, and look-ahead.
 

@@ -5,6 +5,10 @@
   <div id="frame">
     <canvas id="map" aria-label="Bayview map"></canvas>
     <div id="gpsDist" hidden></div>
+    <div id="turn" hidden aria-live="polite">
+      <canvas id="turnIcon" width="88" height="88" aria-hidden="true"></canvas>
+      <div id="turnBody"><b id="turnDist"></b><span id="turnText"></span><span id="turnEta"></span></div>
+    </div>
   </div>
   <div id="bar">
     <div id="speed" hidden><b id="spdNum">0</b><span id="spdUnit">km/h</span></div>
