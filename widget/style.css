@@ -1,0 +1,35 @@
+html, body { margin: 0; background: transparent; pointer-events: none; }
+#wrap { position: fixed; left: 24px; bottom: 24px; display: flex; flex-direction: column; align-items: stretch;
+  font-family: system-ui, "Segoe UI", sans-serif; --bg: #1f2833; --fg: #ffffff; --sub: #c5ced9; --pill: rgba(16, 22, 30, .9); }
+#wrap.day { --bg: #e9edf1; --fg: #12181f; --sub: #3d4855; --pill: rgba(255, 255, 255, .95); }
+#wrap[hidden] { display: none; }
+
+#frame { position: relative; overflow: hidden; background: var(--bg);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45), 0 0 0 2px rgba(255, 255, 255, .16); }
+#frame.circle { border-radius: 50%; }
+#frame.square { border-radius: 18px; }
+#map { position: absolute; left: 0; bottom: 0; display: block; }
+#map.tilt { transform: perspective(700px) rotateX(48deg); }
+
+#gpsDist { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 999px;
+  background: var(--pill); color: var(--fg); font: 700 14px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#gpsDist[hidden] { display: none; }
+
+#bar { position: relative; display: flex; align-items: center; justify-content: center; margin-top: -22px; min-height: 44px; }
+#place { display: flex; flex-direction: column; align-items: center; max-width: 70%; padding: 5px 14px; border-radius: 12px;
+  background: var(--pill); color: var(--fg); text-align: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+#place[hidden] { display: none; }
+#district { font: 800 15px/1.2 system-ui, sans-serif; letter-spacing: .02em; }
+#area { font: 600 12px/1.3 system-ui, sans-serif; color: var(--sub); }
+#area:empty { display: none; }
+
+#speed { position: absolute; left: -6px; bottom: 0; width: 56px; height: 56px; border-radius: 50%; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; background: #ffffff; color: #12181f; border: 3px solid #12181f;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45); }
+#speed[hidden] { display: none; }
+#spdNum { font: 800 20px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#spdUnit { font: 700 10px/1.1 system-ui, sans-serif; }
+
+#info { align-self: center; margin-top: 6px; padding: 3px 10px; border-radius: 8px; background: rgba(10, 14, 22, .85); color: #fff;
+  font: 700 13px/1.3 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#info:empty { display: none; }

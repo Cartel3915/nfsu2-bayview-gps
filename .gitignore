@@ -1,0 +1,6 @@
+/dist/
+/build/
+/areas/
+__pycache__/
+widget/roads.json
+widget/districts.json

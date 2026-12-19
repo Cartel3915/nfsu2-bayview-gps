@@ -1,0 +1,57 @@
+# Bayview GPS widget for NFSU2 web
+
+A Waze-style GPS map widget for [Need for Speed: Underground 2 on the web](https://nfsu2.xyz). It shows:
+
+- the road map around your car, with highways, main roads and side streets
+- your car and the GPS target
+- the district and neighbourhood you're in (for example, "City Core / El Norte")
+- your speed
+
+It also has night and day themes, a 3D tilt, auto-zoom by speed, and look-ahead.
+
+It only uses the game's own widget feeds for **your** car. It doesn't show other players and doesn't hack game memory, so it follows the [site rules](https://nfsu2.xyz/llms.txt).
+
+## Install (players)
+
+The game's road data belongs to EA, so it isn't included here. You build the widget once on your computer, and the script reads the roads from the game files.
+
+1. Install [Python 3](https://www.python.org/downloads/).
+2. Download this repo (green **Code** button, then **Download ZIP**) and unzip it.
+3. In that folder, run:
+   ```
+   python tools/build.py
+   ```
+   This downloads the road files from nfsu2.xyz. If you have the PC game installed, you can use your own copy instead:
+   ```
+   python tools/build.py --game "C:/Games/NFSU2"
+   ```
+4. In the game, open **Widgets** and add `dist/bayview-gps-widget.zip`.
+
+## Hotkeys
+
+| Keys | Action |
+|---|---|
+| Alt+Z / Alt+Shift+Z | Zoom in / out |
+| Alt+M | Show or hide the map |
+| Alt+N / Alt+Shift+N | Next / previous area (area survey) |
+
+## Repository layout
+
+- `widget/` holds the widget code (HTML, CSS, JS, manifest).
+- `tools/extract_routes.py` reads `RoutesFreeRoam.bin` road lanes.
+- `tools/build.py` builds `roads.json` and the ZIP.
+- `data/not-roads.json` lists route pieces that aren't real roads (AI scripts, rail).
+- `data/districts.json` is the neighbourhood map (see [data/README.md](data/README.md)).
+- `tools/areas/` holds the scripts used to trace `districts.json`.
+
+## Credits
+
+- The route file format comes from [OpenUG2](https://github.com/whoismept/OpenUG2) (MIT).
+- The web game is [nfsu2-web](https://github.com/roman01la/nfsu2-web) (MIT).
+- The area borders were traced from the [Bayview map on the NFS Wiki](https://nfs.fandom.com/wiki/Map:Bayview) (CC BY-SA).
+
+Need for Speed and NFSU2 are trademarks of Electronic Arts. This is a fan project and isn't affiliated with EA.
+
+## License
+
+The code is under the [MIT](LICENSE) license. `data/districts.json` is under CC BY-SA 3.0; see [data/README.md](data/README.md).

@@ -1,0 +1,320 @@
+{
+  "manifestVersion": 1,
+  "id": "hc88.bayview-gps",
+  "name": "Bayview GPS Map",
+  "version": "0.8.0",
+  "author": "HC88",
+  "games": [
+    "ug2"
+  ],
+  "description": "Waze-style road map of Bayview with your car, speed and GPS target.",
+  "layer": "overlay",
+  "entry": "index.html",
+  "feeds": [
+    "car"
+  ],
+  "rateHz": 60,
+  "suggestHideHud": [
+    "minimap"
+  ],
+  "settings": [
+    {
+      "key": "corner",
+      "label": "Map position",
+      "type": "select",
+      "options": [
+        {
+          "value": "bottom-left",
+          "label": "Bottom left"
+        },
+        {
+          "value": "bottom-right",
+          "label": "Bottom right"
+        },
+        {
+          "value": "top-left",
+          "label": "Top left"
+        },
+        {
+          "value": "top-right",
+          "label": "Top right"
+        }
+      ],
+      "default": "bottom-left",
+      "group": "Position"
+    },
+    {
+      "key": "marginX",
+      "label": "Distance from side",
+      "type": "number",
+      "min": 0,
+      "max": 600,
+      "step": 4,
+      "default": 24,
+      "unit": "px",
+      "group": "Position"
+    },
+    {
+      "key": "marginY",
+      "label": "Distance from top or bottom",
+      "type": "number",
+      "min": 0,
+      "max": 600,
+      "step": 4,
+      "default": 24,
+      "unit": "px",
+      "group": "Position"
+    },
+    {
+      "key": "size",
+      "label": "Map size",
+      "type": "number",
+      "min": 160,
+      "max": 520,
+      "step": 10,
+      "default": 280,
+      "unit": "px",
+      "group": "Map"
+    },
+    {
+      "key": "shape",
+      "label": "Shape",
+      "type": "select",
+      "options": [
+        {
+          "value": "circle",
+          "label": "Circle"
+        },
+        {
+          "value": "square",
+          "label": "Rounded square"
+        }
+      ],
+      "default": "square",
+      "group": "Map"
+    },
+    {
+      "key": "zoom",
+      "label": "Zoom (metres across)",
+      "type": "number",
+      "min": 120,
+      "max": 2000,
+      "step": 20,
+      "default": 400,
+      "unit": "m",
+      "group": "Map"
+    },
+    {
+      "key": "autoZoom",
+      "label": "Zoom out at high speed",
+      "type": "bool",
+      "default": true,
+      "group": "Map"
+    },
+    {
+      "key": "rotate",
+      "label": "Rotate map with car",
+      "type": "bool",
+      "default": true,
+      "group": "Map"
+    },
+    {
+      "key": "lookAhead",
+      "label": "Show more road ahead",
+      "type": "bool",
+      "default": true,
+      "group": "Map",
+      "showIf": {
+        "key": "rotate",
+        "eq": true
+      }
+    },
+    {
+      "key": "tilt",
+      "label": "3D view",
+      "type": "bool",
+      "default": true,
+      "group": "Map",
+      "showIf": {
+        "key": "rotate",
+        "eq": true
+      }
+    },
+    {
+      "key": "theme",
+      "label": "Colours",
+      "type": "select",
+      "options": [
+        {
+          "value": "night",
+          "label": "Night"
+        },
+        {
+          "value": "day",
+          "label": "Day"
+        }
+      ],
+      "default": "night",
+      "group": "Look"
+    },
+    {
+      "key": "showPlace",
+      "label": "Show district name",
+      "type": "bool",
+      "default": true,
+      "group": "Look"
+    },
+    {
+      "key": "showSpeed",
+      "label": "Show speed",
+      "type": "bool",
+      "default": true,
+      "group": "Look"
+    },
+    {
+      "key": "car",
+      "label": "Car colour",
+      "type": "color",
+      "default": "#33ccff",
+      "group": "Look"
+    },
+    {
+      "key": "learn",
+      "label": "Learn missing roads while driving",
+      "type": "bool",
+      "default": true,
+      "group": "Map data"
+    },
+    {
+      "key": "forgetLearned",
+      "label": "Forget learned roads",
+      "type": "button",
+      "buttonLabel": "Forget",
+      "group": "Map data"
+    },
+    {
+      "key": "survey",
+      "label": "Record area names while driving",
+      "type": "bool",
+      "default": false,
+      "group": "Area survey"
+    },
+    {
+      "key": "surveyArea",
+      "label": "Area I'm driving in now",
+      "type": "select",
+      "options": [
+        {
+          "value": "Jackson Heights",
+          "label": "Jackson Heights"
+        },
+        {
+          "value": "Pigeon Park",
+          "label": "Pigeon Park"
+        },
+        {
+          "value": "Beacon Hill East",
+          "label": "Beacon Hill East"
+        },
+        {
+          "value": "Beacon Hill West",
+          "label": "Beacon Hill West"
+        },
+        {
+          "value": "Hotel Plaza",
+          "label": "Hotel Plaza"
+        },
+        {
+          "value": "City Center",
+          "label": "City Center"
+        },
+        {
+          "value": "Fort Union",
+          "label": "Fort Union"
+        },
+        {
+          "value": "El Norte",
+          "label": "El Norte"
+        },
+        {
+          "value": "South Market",
+          "label": "South Market"
+        },
+        {
+          "value": "Stadium",
+          "label": "Stadium"
+        },
+        {
+          "value": "Airport",
+          "label": "Airport"
+        },
+        {
+          "value": "Coal Harbor East",
+          "label": "Coal Harbor East"
+        },
+        {
+          "value": "Coal Harbor West",
+          "label": "Coal Harbor West"
+        }
+      ],
+      "default": "City Center",
+      "group": "Area survey",
+      "showIf": {
+        "key": "survey",
+        "eq": true
+      }
+    },
+    {
+      "key": "exportSurvey",
+      "label": "Save survey to a file",
+      "type": "button",
+      "buttonLabel": "Export",
+      "group": "Area survey"
+    },
+    {
+      "key": "clearSurvey",
+      "label": "Delete recorded survey",
+      "type": "button",
+      "buttonLabel": "Clear",
+      "group": "Area survey"
+    },
+    {
+      "key": "showCoords",
+      "label": "Show coordinates (for testing)",
+      "type": "bool",
+      "default": false,
+      "group": "Testing"
+    }
+  ],
+  "hotkeys": [
+    {
+      "id": "zoomIn",
+      "label": "Zoom in",
+      "default": "Alt+Z"
+    },
+    {
+      "id": "zoomOut",
+      "label": "Zoom out",
+      "default": "Alt+Shift+Z"
+    },
+    {
+      "id": "toggle",
+      "label": "Show / hide map",
+      "default": "Alt+M"
+    },
+    {
+      "id": "areaNext",
+      "label": "Survey: next area",
+      "default": "Alt+N"
+    },
+    {
+      "id": "areaPrev",
+      "label": "Survey: previous area",
+      "default": "Alt+Shift+N"
+    }
+  ],
+  "capabilities": [
+    "download",
+    "storage"
+  ]
+}
