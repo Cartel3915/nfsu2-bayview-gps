@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -139,6 +139,13 @@
         "key": "rotate",
         "eq": true
       }
+    },
+    {
+      "key": "showCompass",
+      "label": "Show compass",
+      "type": "bool",
+      "default": true,
+      "group": "Map"
     },
     {
       "key": "theme",
@@ -340,6 +347,11 @@
       "id": "toggle",
       "label": "Show / hide map",
       "default": "Alt+M"
+    },
+    {
+      "id": "northUp",
+      "label": "Switch heading up / north up",
+      "default": "Alt+C"
     },
     {
       "id": "areaNext",

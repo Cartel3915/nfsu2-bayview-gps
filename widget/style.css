@@ -25,6 +25,16 @@ html, body { margin: 0; background: transparent; pointer-events: none; }
 #turnEta { font: 600 12px/1.25 system-ui, sans-serif; color: #dbe8ff; font-variant-numeric: tabular-nums; }
 #frame.circle #turn { left: 18%; right: 18%; top: 6%; }
 
+#compass { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; border-radius: 50%; background: var(--pill);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45), 0 0 0 1.5px rgba(255, 255, 255, .25); }
+#compass[hidden] { display: none; }
+#compass.below { top: 74px; }
+#compass.locked { box-shadow: 0 2px 8px rgba(0, 0, 0, .45), 0 0 0 2px #4fb3ff; }
+#needle { width: 100%; height: 100%; display: block; transition: transform .12s linear; }
+#wrap.day #needle path:last-of-type { fill: #5b6878; }
+#frame.circle #compass { top: 12%; right: 12%; }
+#frame.circle #compass.below { top: 30%; right: 6%; }
+
 #bar { position: relative; display: flex; align-items: center; justify-content: center; margin-top: -22px; min-height: 44px; }
 #place { display: flex; flex-direction: column; align-items: center; max-width: 70%; padding: 5px 14px; border-radius: 12px;
   background: var(--pill); color: var(--fg); text-align: center; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }

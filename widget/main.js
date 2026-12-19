@@ -391,12 +391,13 @@ const speedEl = $('speed'), spdNum = $('spdNum'), spdUnit = $('spdUnit'), gpsDis
 const ctx = cv.getContext('2d');
 
 let S = { ...w.settings };
-let zoomMul = 1, userHidden = false, spanNow = 0;
+let zoomMul = 1, userHidden = false, spanNow = 0, northUp = false;
 w.on('settings', (s) => { if (s.surveyArea !== S.surveyArea) surveyIdx = -1; S = { ...s }; zoomMul = 1; });
 w.on('hotkey', (id) => {
   if (id === 'zoomIn') zoomMul = Math.max(0.25, zoomMul / 1.4);
   if (id === 'zoomOut') zoomMul = Math.min(4, zoomMul * 1.4);
   if (id === 'toggle') userHidden = !userHidden;
+  if (id === 'northUp') northUp = !northUp;
   if (id === 'areaNext') surveyIdx = (surveyArea() + 1) % AREAS.length;
   if (id === 'areaPrev') surveyIdx = (surveyArea() + AREAS.length - 1) % AREAS.length;
 });
@@ -439,7 +440,7 @@ function draw(c) {
   const T = THEMES[S.theme] || THEMES.night;
   if (tileTheme !== (S.theme || 'night')) { tiles.clear(); tileTheme = S.theme || 'night'; }
   const dpr = Math.max(1, window.devicePixelRatio || 1);
-  const rotate = S.rotate !== false;
+  const rotate = S.rotate !== false && !northUp;
   const tilt = !!(S.tilt && rotate);
   const H = tilt ? Math.round(size * 1.9) : size;            // taller and wider canvas fills the tilted view
   const W = tilt ? Math.round(size * 1.9) : size;
@@ -546,10 +547,21 @@ function draw(c) {
   gpsDist.hidden = !showDist;
   drawTurn(c);
 
+  // Compass: the red tip always points north on the map.
+  compass.hidden = S.showCompass === false;
+  if (!compass.hidden) {
+    const deg = Math.round(-rot * 1800 / Math.PI) / 10;
+    if (deg !== lastDeg) { needle.style.transform = `rotate(${deg}deg)`; lastDeg = deg; }
+    compass.classList.toggle('below', !turnEl.hidden || !gpsDist.hidden);
+    compass.classList.toggle('locked', !rotate);
+  }
+
   drawCar(cx, cy, rotate ? 0 : Math.PI / 2 - c.yaw, S.car || '#33ccff');
 }
 
 // Next-turn banner: arrow, distance to the turn, then time and distance left.
+const compass = $('compass'), needle = $('needle');
+let lastDeg = NaN;
 const turnEl = $('turn'), turnIcon = $('turnIcon'), turnDist = $('turnDist'), turnText = $('turnText'), turnEta = $('turnEta');
 const tctx = turnIcon.getContext('2d');
 let lastIcon = '';

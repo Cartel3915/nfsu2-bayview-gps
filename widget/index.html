@@ -5,6 +5,13 @@
   <div id="frame">
     <canvas id="map" aria-label="Bayview map"></canvas>
     <div id="gpsDist" hidden></div>
+    <div id="compass" title="North" aria-label="Compass">
+      <svg id="needle" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M20 2 L28 20 L12 20 Z" fill="#d7263d"/>
+        <path d="M20 38 L28 20 L12 20 Z" fill="#c5ced9"/>
+        <text x="20" y="17" text-anchor="middle" font-size="9.5" font-weight="800" fill="#ffffff" font-family="system-ui, sans-serif">N</text>
+      </svg>
+    </div>
     <div id="turn" hidden aria-live="polite">
       <canvas id="turnIcon" width="88" height="88" aria-hidden="true"></canvas>
       <div id="turnBody"><b id="turnDist"></b><span id="turnText"></span><span id="turnEta"></span></div>

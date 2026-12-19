@@ -8,7 +8,7 @@ A Waze-style GPS map widget for [Need for Speed: Underground 2 on the web](https
 - your speed
 - a route to your GPS target (fastest or shortest), with the next turn, the time left and the distance left
 
-It also has night and day themes, a 3D tilt, auto-zoom by speed, and look-ahead.
+It also has a compass, night and day themes, a 3D tilt, auto-zoom by speed, and look-ahead.
 
 It only uses the game's own widget feeds for **your** car. It doesn't show other players and doesn't hack game memory, so it follows the [site rules](https://nfsu2.xyz/llms.txt).
 
@@ -34,6 +34,7 @@ The game's road data belongs to EA, so it isn't included here. You build the wid
 |---|---|
 | Alt+Z / Alt+Shift+Z | Zoom in / out |
 | Alt+M | Show or hide the map |
+| Alt+C | Switch heading up / north up |
 | Alt+N / Alt+Shift+N | Next / previous area (area survey) |
 
 ## Repository layout
