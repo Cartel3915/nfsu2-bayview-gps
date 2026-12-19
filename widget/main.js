@@ -8,11 +8,12 @@ const D = JSON.parse(w.assetText('districts.json'));
 // Each piece: [class, x, y, wLeft, wRight, ...]. Class 0 minor, 1 local, 2 main, 3 highway.
 const CELL = 200;
 const key = (gx, gy) => gx * 100000 + gy;
-const polys = [];             // { cls, pts: Float32Array outline }
+const polys = [];             // { cls, start, n, L, R, box, runs: [{ up, pts }] }
 const grid = new Map();       // cell -> poly indices
 const centres = new Map();    // cell -> [x, y, halfWidth, ...] for "am I on a road?"
 const addTo = (m, k, v) => { let a = m.get(k); if (!a) m.set(k, a = []); a.push(v); };
 
+let nodeCount = 0;
 for (const f of roads.segs) {
   const cls = f[0], n = (f.length - 1) / 4, L = [], R = [];
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -30,10 +31,20 @@ for (const f of roads.segs) {
     const c = centres.get(key(Math.floor(x / 50), Math.floor(y / 50)));
     if (c) c.push(x, y, Math.max(wl, wr)); else centres.set(key(Math.floor(x / 50), Math.floor(y / 50)), [x, y, Math.max(wl, wr)]);
   }
-  for (let k = n - 1; k >= 0; k--) L.push(R[k * 2], R[k * 2 + 1]);
-  const i = polys.push({ cls, pts: Float32Array.from(L) }) - 1;
+  const i = polys.push({ cls, start: nodeCount, n, L: Float32Array.from(L), R: Float32Array.from(R),
+    box: [x0, y0, x1, y1], runs: [] }) - 1;
+  nodeCount += n;
   for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
     for (let gy = Math.floor(y0 / CELL); gy <= Math.floor(y1 / CELL); gy++) addTo(grid, key(gx, gy), i);
+}
+
+// Outline of nodes k0..k1 of a piece (left side forward, right side back).
+function runPts(P, k0, k1) {
+  const o = new Float32Array((k1 - k0 + 1) * 4);
+  let j = 0;
+  for (let k = k0; k <= k1; k++) { o[j++] = P.L[k * 2]; o[j++] = P.L[k * 2 + 1]; }
+  for (let k = k1; k >= k0; k--) { o[j++] = P.R[k * 2]; o[j++] = P.R[k * 2 + 1]; }
+  return o;
 }
 
 // Distance (m) from a point to the nearest known road edge (approx.).
@@ -114,7 +125,7 @@ const RG = (() => {
     });
     if (bk >= 0) link(k, bk, 4);
   }
-  return { n, X, Y, C, adj, junc, seg, near };
+  return { n, X, Y, C, H, adj, junc, seg, near };
 })();
 
 function nearestNode(x, y, r = 60) {
@@ -170,6 +181,109 @@ function findRoute(from, to, fastest, yaw) {
   const path = [];
   for (let v = to; v >= 0; v = prev[v]) path.push(v);
   return path.reverse();
+}
+
+
+// ---- Elevation: learn road heights from the car, split roads into ground / bridge parts ----
+// Without learned heights, highways count as bridges (same as before).
+const ELEV_KEY = 'heights.v1';
+const Z = new Float32Array(RG.n).fill(NaN);       // learned height per road point
+const UP = new Uint8Array(RG.n);                  // 1 = bridge / above the roads around it
+for (let k = 0; k < RG.n; k++) UP[k] = RG.C[k] === 3 ? 1 : 0;
+
+function setRuns(P) {
+  P.runs = [];
+  let k0 = 0;
+  for (let k = 1; k <= P.n; k++) {
+    if (k === P.n || UP[P.start + k] !== UP[P.start + k0]) {
+      P.runs.push({ up: UP[P.start + k0], pts: runPts(P, k0, Math.min(P.n - 1, k)) });  // overlap 1 point
+      k0 = k;
+    }
+  }
+}
+for (const P of polys) setRuns(P);
+
+function matchNode(x, y, yaw, r = 7) {             // nearest road point that runs along the car
+  let best = -1, bd = r;
+  RG.near(x, y, r, (k) => {
+    const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
+    if (d < bd && Math.abs(Math.cos(RG.H[k] - yaw)) > 0.8) { bd = d; best = k; }
+  });
+  return best;
+}
+
+// Re-decide bridge / ground for road points around (x, y). Returns changed pieces.
+function relevel(x, y, r = 50) {
+  const { X, Y, C, H, seg } = RG, changed = new Set();
+  RG.near(x, y, r, (k) => {
+    let z = Z[k], up;
+    if (isNaN(z)) {                               // not driven: copy from a driven parallel lane nearby
+      let bd = 10, bj = -1;
+      RG.near(X[k], Y[k], 10, (j) => {
+        if (isNaN(Z[j])) return;
+        const d = Math.hypot(X[j] - X[k], Y[j] - Y[k]);
+        if (d < bd && Math.abs(Math.sin(H[j] - H[k])) < 0.35) { bd = d; bj = j; }
+      });
+      if (bj >= 0) z = Z[bj];
+    }
+    if (isNaN(z)) up = C[k] === 3 ? 1 : 0;
+    else {
+      let lower = false, same = false;
+      RG.near(X[k], Y[k], 40, (j) => {
+        if (seg[j] === seg[k] || isNaN(Z[j]) || Math.hypot(X[j] - X[k], Y[j] - Y[k]) > 40) return;
+        if (Z[j] < z - 4.5) lower = true;
+        else if (Math.abs(Z[j] - z) < 2 && Math.abs(Math.sin(H[j] - H[k])) > 0.35) same = true;
+      });
+      up = lower ? 1 : same ? 0 : (C[k] === 3 ? 1 : 0);
+    }
+    if (UP[k] !== up) { UP[k] = up; changed.add(seg[k]); }
+  });
+  return changed;
+}
+function applyChanges(changed) {
+  for (const i of changed) {
+    const P = polys[i];
+    setRuns(P);
+    const [x0, y0, x1, y1] = P.box;
+    for (const [k, t] of tiles) if (t.r && t.r[0] < x1 && t.r[2] > x0 && t.r[1] < y1 && t.r[3] > y0) tiles.delete(k);
+  }
+}
+try {                                             // saved heights: [x, y, z, ...]
+  const a = JSON.parse(w.getKV(ELEV_KEY) || '[]'), touched = new Set();
+  for (let i = 0; i + 2 < a.length; i += 3) {
+    const k = nearestNode(a[i], a[i + 1], 2);
+    if (k >= 0) { Z[k] = a[i + 2]; touched.add(Math.floor(a[i] / 80) * 100000 + Math.floor(a[i + 1] / 80)); }
+  }
+  for (const t of touched) relevel(Math.floor(t / 100000) * 80 + 40, (t % 100000 + 100000) % 100000 * 80 + 40, 100);
+  for (const P of polys) setRuns(P);
+} catch { /* no saved heights */ }
+
+const E = { last: null, lastRelevel: 0, dirty: false, lastSave: 0, node: -1, up: 0 };
+function learnHeight(c, now) {
+  const [x, y, z] = c.pos;
+  E.node = matchNode(x, y, c.yaw);
+  E.up = E.node >= 0 ? UP[E.node] : 0;
+  if (S.learnHeights === false || !c.state.roam || c.airborne || Math.abs(c.speed || 0) < 3 || E.node < 0) return;
+  if (E.last && Math.hypot(E.last[0] - x, E.last[1] - y) < 4) return;
+  E.last = [x, y];
+  const k = E.node;
+  Z[k] = isNaN(Z[k]) ? z : Z[k] * 0.7 + z * 0.3;
+  E.dirty = true;
+  if (now - E.lastRelevel > 300) { E.lastRelevel = now; applyChanges(relevel(x, y)); }
+}
+function saveHeights(now) {
+  if (!E.dirty || now - E.lastSave < 10000) return;
+  E.lastSave = now; E.dirty = false;
+  const out = [];
+  for (let k = 0; k < RG.n; k++) if (!isNaN(Z[k])) out.push(Math.round(RG.X[k] * 10) / 10, Math.round(RG.Y[k] * 10) / 10, Math.round(Z[k] * 10) / 10);
+  w.setKV(ELEV_KEY, JSON.stringify(out));
+}
+function pointIn(o, x, y) {                       // point in polygon (even-odd)
+  let inside = false;
+  for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) {
+    if ((o[i + 1] > y) !== (o[j + 1] > y) && x < (o[j] - o[i]) * (y - o[i + 1]) / (o[j + 1] - o[i + 1]) + o[i]) inside = !inside;
+  }
+  return inside;
 }
 
 // Active route state
@@ -269,6 +383,7 @@ function saveLearned(now) {
 }
 w.on('action', (k) => {
   if (k === 'forgetLearned') { learned = []; w.setKV(LEARN_KEY, null); tiles.clear(); }
+  if (k === 'forgetHeights') { Z.fill(NaN); for (let i = 0; i < RG.n; i++) UP[i] = RG.C[i] === 3 ? 1 : 0; for (const P of polys) setRuns(P); w.setKV(ELEV_KEY, null); tiles.clear(); }
   if (k === 'clearSurvey') { survey = []; w.setKV(SURVEY_KEY, null); }
   if (k === 'exportSurvey') {
     w.setKV(SURVEY_KEY, JSON.stringify(survey));
@@ -312,7 +427,8 @@ const TILE = 512;                         // px per tile
 const tiles = new Map();                  // "lvl:tx:ty:theme" -> { cv, used }
 let tileTheme = '', buildBudget = 0;
 
-function tileKey(p, tx, ty) { return `${p}:${tx}:${ty}`; }
+let tileMode = '';                 // 'u' = you're under a bridge: bridges drawn see-through
+function tileKey(p, tx, ty) { return `${tileMode}${p}:${tx}:${ty}`; }
 function invalidateNear(line) {
   for (const k of [...tiles.keys()]) {
     const [p, tx, ty] = k.split(':').map(Number), tw = TILE / p;
@@ -327,11 +443,14 @@ function buildTile(p, tx, ty, T) {
   cv.width = cv.height = TILE;
   const g = cv.getContext('2d');
   g.setTransform(p, 0, 0, -p, -x0 * p, (y0 + tw) * p);   // world -> tile px (north up)
-  const byCls = [[], [], [], []], seen = new Set(), m = 60;
+  const ground = [[], [], [], []], up = [[], [], [], []], seen = new Set(), m = 60;
   for (let gx = Math.floor((x0 - m) / CELL); gx <= Math.floor((x0 + tw + m) / CELL); gx++)
     for (let gy = Math.floor((y0 - m) / CELL); gy <= Math.floor((y0 + tw + m) / CELL); gy++) {
       const list = grid.get(key(gx, gy));
-      if (list) for (const i of list) if (!seen.has(i)) { seen.add(i); byCls[polys[i].cls].push(polys[i].pts); }
+      if (list) for (const i of list) if (!seen.has(i)) {
+        seen.add(i);
+        for (const r of polys[i].runs) (r.up ? up : ground)[polys[i].cls].push(r.pts);
+      }
     }
   const path = (list) => {
     g.beginPath();
@@ -346,22 +465,33 @@ function buildTile(p, tx, ty, T) {
     g.beginPath();
     for (const l of near) { g.moveTo(l[0], l[1]); for (let i = 2; i < l.length; i += 2) g.lineTo(l[i], l[i + 1]); }
   };
+  const px1 = 1 / Math.max(p, 0.6);
   g.lineJoin = 'round'; g.lineCap = 'round';
-  // Ground roads: casings first, then fills (covers inner lane outlines).
-  g.strokeStyle = T.casing; g.lineWidth = 2.4 / Math.max(p, 0.6);
-  for (const k of [0, 1, 2]) if (byCls[k].length) { path(byCls[k]); g.stroke(); }
+  // Ground level: casings first, then fills (covers inner lane outlines).
+  g.strokeStyle = T.casing; g.lineWidth = 2.4 * px1;
+  for (const k of [0, 1, 2, 3]) if (ground[k].length) { path(ground[k]); g.stroke(); }
   if (near.length) { learnedPath(); g.lineWidth = 12; g.stroke(); }
-  for (const k of [0, 1, 2]) if (byCls[k].length) { path(byCls[k]); g.fillStyle = T.roads[k]; g.fill('nonzero'); }
+  for (const k of [0, 1, 2, 3]) if (ground[k].length) { path(ground[k]); g.fillStyle = T.roads[k]; g.fill('nonzero'); }
   if (near.length) { learnedPath(); g.strokeStyle = T.roads[1]; g.lineWidth = 9; g.stroke(); }
-  if (byCls[3].length) {
-    path(byCls[3]);
+  // Bridges: dark gap + drop shadow so roads clearly pass underneath, then casing and fill.
+  const all = up.flat();
+  if (all.length && tileMode === 'u') {
+    path(all);
+    g.globalAlpha = 0.28; g.fillStyle = T.roads[3]; g.fill('nonzero');
+    g.globalAlpha = 0.9; g.setLineDash([5 * px1, 4 * px1]); g.strokeStyle = T.roads[3]; g.lineWidth = 2 * px1; g.stroke();
+    g.setLineDash([]); g.globalAlpha = 1;
+  } else if (all.length) {
+    path(all);
     g.save();
-    g.shadowColor = T.shadow; g.shadowBlur = 8;
-    g.strokeStyle = T.hwCasing; g.lineWidth = 3.2 / Math.max(p, 0.6);
-    g.stroke();
+    g.shadowColor = T.shadow; g.shadowBlur = 12; g.shadowOffsetY = 5;
+    g.strokeStyle = T.bg; g.lineWidth = 7 / p; g.stroke();
     g.restore();
-    g.fillStyle = T.roads[3];
-    g.fill('nonzero');
+    for (const k of [0, 1, 2, 3]) {
+      if (!up[k].length) continue;
+      path(up[k]);
+      g.strokeStyle = k === 3 ? T.hwCasing : T.casing; g.lineWidth = 3.2 * px1; g.stroke();
+    }
+    for (const k of [0, 1, 2, 3]) if (up[k].length) { path(up[k]); g.fillStyle = T.roads[k]; g.fill('nonzero'); }
   }
   return cv;
 }
@@ -371,7 +501,7 @@ function getTile(p, tx, ty, T) {
   let t = tiles.get(k);
   if (!t && buildBudget > 0) {
     buildBudget--;
-    t = { cv: buildTile(p, tx, ty, T), used: performance.now() };
+    t = { cv: buildTile(p, tx, ty, T), used: performance.now(), r: [tx * TILE / p, ty * TILE / p, (tx + 1) * TILE / p, (ty + 1) * TILE / p] };
     tiles.set(k, t);
     if (tiles.size > 160) {                     // drop least recently used (never the new one)
       let oldK = null, oldU = Infinity;
@@ -473,8 +603,22 @@ function draw(c) {
   let p = 0.25;
   while (p < want && p < 8) p *= 2;
   const tw = TILE / p;
-  const reach = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) / s + 20;
+  let reach = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) / s + 20;
   buildBudget = 2;
+  let under = false;                                      // under a bridge? then use see-through tiles
+  if (S.seeThrough !== false && !E.up) {
+    const seen = new Set();
+    for (let gx = Math.floor((px - 60) / CELL); gx <= Math.floor((px + 60) / CELL) && !under; gx++)
+      for (let gy = Math.floor((py - 60) / CELL); gy <= Math.floor((py + 60) / CELL) && !under; gy++) {
+        const l = grid.get(key(gx, gy));
+        if (l) for (const i of l) if (!seen.has(i)) {
+          seen.add(i);
+          for (const run of polys[i].runs) if (run.up && pointIn(run.pts, px, py)) { under = true; break; }
+          if (under) break;
+        }
+      }
+  }
+  tileMode = under ? 'u' : '';
   ctx.setTransform(dpr * cs, -dpr * sn, -dpr * sn, -dpr * cs,
     dpr * (cx - px * cs + py * sn), dpr * (cy + px * sn + py * cs));
   ctx.imageSmoothingEnabled = true;
@@ -509,6 +653,30 @@ function draw(c) {
     ctx.stroke();
   }
 
+  // Elevation layers drawn live: bridge above you turns see-through; route passes under bridges.
+  const runsNear = (r, want) => {
+    const out = [], seen = new Set();
+    for (let gx = Math.floor((px - r) / CELL); gx <= Math.floor((px + r) / CELL); gx++)
+      for (let gy = Math.floor((py - r) / CELL); gy <= Math.floor((py + r) / CELL); gy++) {
+        const l = grid.get(key(gx, gy));
+        if (l) for (const i of l) if (!seen.has(i)) {
+          seen.add(i);
+          for (const run of polys[i].runs) if (want(run)) out.push([polys[i].cls, run.pts]);
+        }
+      }
+    return out;
+  };
+  const shape = (list) => {
+    ctx.beginPath();
+    for (const [, o] of list) { ctx.moveTo(o[0], o[1]); for (let k = 2; k < o.length; k += 2) ctx.lineTo(o[k], o[k + 1]); ctx.closePath(); }
+  };
+  const fillBy = (list) => {
+    for (let k = 0; k < 4; k++) {
+      const l = list.filter((e) => e[0] === k);
+      if (l.length) { shape(l); ctx.fillStyle = T.roads[k]; ctx.fill('nonzero'); }
+    }
+  };
+  const lx = (x) => ctx.lineWidth = x / s;
   // Route line (Waze-style blue with a dark casing), from the car onward.
   if (R.path) {
     const { pts } = R, m = R.cum.length;
@@ -518,6 +686,27 @@ function draw(c) {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.strokeStyle = T.routeCasing; ctx.lineWidth = 13 / s; ctx.stroke();
     ctx.strokeStyle = T.route; ctx.lineWidth = 8 / s; ctx.stroke();
+    if (!under) {                                         // bridges over the route stay on top; route shows dashed beneath
+      const bridges = runsNear(Math.min(reach, 600), (q) => q.up);
+      if (bridges.length) {
+        ctx.save();
+        shape(bridges); ctx.strokeStyle = T.hwCasing; lx(3); ctx.stroke();
+        fillBy(bridges);
+        shape(bridges); ctx.clip('nonzero');
+        ctx.beginPath(); ctx.moveTo(px, py);
+        for (let i = R.at + 1; i < m; i++) ctx.lineTo(pts[i * 2], pts[i * 2 + 1]);
+        ctx.setLineDash([6 / s, 5 / s]); ctx.strokeStyle = T.routeCasing; lx(4); ctx.stroke();
+        ctx.restore();
+        ctx.beginPath();                                  // parts of the route that are ON a bridge stay on top
+        for (let i = Math.max(1, R.at + 1); i < m; i++) {
+          if (!UP[R.path[i]] || !UP[R.path[i - 1]]) continue;
+          ctx.moveTo(pts[i * 2 - 2], pts[i * 2 - 1]); ctx.lineTo(pts[i * 2], pts[i * 2 + 1]);
+        }
+        if (E.up) ctx.moveTo(px, py), ctx.lineTo(pts[(R.at + 1 < m ? R.at + 1 : R.at) * 2], pts[(R.at + 1 < m ? R.at + 1 : R.at) * 2 + 1]);
+        ctx.strokeStyle = T.routeCasing; lx(13); ctx.stroke();
+        ctx.strokeStyle = T.route; lx(8); ctx.stroke();
+      }
+    }
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -708,6 +897,8 @@ w.on('car', (c) => {
   saveLearned(performance.now());
   surveyStep(c);
   surveySave(performance.now());
+  learnHeight(c, performance.now());
+  saveHeights(performance.now());
   updateRoute(c, performance.now());
   draw(c);
   drawBar(c);

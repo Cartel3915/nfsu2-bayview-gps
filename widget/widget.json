@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -148,6 +148,13 @@
       "group": "Map"
     },
     {
+      "key": "seeThrough",
+      "label": "See-through bridge when driving under it",
+      "type": "bool",
+      "default": true,
+      "group": "Map"
+    },
+    {
       "key": "theme",
       "label": "Colours",
       "type": "select",
@@ -234,6 +241,20 @@
     {
       "key": "forgetLearned",
       "label": "Forget learned roads",
+      "type": "button",
+      "buttonLabel": "Forget",
+      "group": "Map data"
+    },
+    {
+      "key": "learnHeights",
+      "label": "Learn road heights while driving (bridges)",
+      "type": "bool",
+      "default": true,
+      "group": "Map data"
+    },
+    {
+      "key": "forgetHeights",
+      "label": "Forget learned heights",
       "type": "button",
       "buttonLabel": "Forget",
       "group": "Map data"
