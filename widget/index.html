@@ -2,6 +2,11 @@
 <meta charset="utf-8">
 <link rel="stylesheet" href="style.css">
 <div id="wrap" hidden>
+  <div id="ver"></div>
+  <div id="turn" hidden aria-live="polite">
+    <canvas id="turnIcon" width="88" height="88" aria-hidden="true"></canvas>
+    <div id="turnBody"><b id="turnDist"></b><span id="turnText"></span><span id="turnEta"></span></div>
+  </div>
   <div id="frame">
     <canvas id="map" aria-label="Bayview map"></canvas>
     <div id="gpsDist" hidden></div>
@@ -13,10 +18,6 @@
       </svg>
     </div>
     <div id="exits" hidden aria-live="polite"><div class="ex" id="ex_left"><svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(-45 12 12)" d="M12 3 L19 11 H14.5 V21 H9.5 V11 H5 Z" fill="currentColor"/></svg><small></small><span></span></div><div class="ex" id="ex_ahead"><svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(0 12 12)" d="M12 3 L19 11 H14.5 V21 H9.5 V11 H5 Z" fill="currentColor"/></svg><small></small><span></span></div><div class="ex" id="ex_right"><svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(45 12 12)" d="M12 3 L19 11 H14.5 V21 H9.5 V11 H5 Z" fill="currentColor"/></svg><small></small><span></span></div></div>
-    <div id="turn" hidden aria-live="polite">
-      <canvas id="turnIcon" width="88" height="88" aria-hidden="true"></canvas>
-      <div id="turnBody"><b id="turnDist"></b><span id="turnText"></span><span id="turnEta"></span></div>
-    </div>
   </div>
   <div id="bar">
     <div id="speed" hidden><b id="spdNum">0</b><span id="spdUnit">km/h</span></div>

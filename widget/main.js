@@ -1,6 +1,7 @@
 // Bayview GPS Map (Waze-style): road map around the car, speed and GPS target.
 // Roads are drawn once into cached tiles; each frame only places the tiles.
 const w = window.nfsu2Widget;
+const VERSION = (() => { try { return JSON.parse(w.assetText('widget.json')).version; } catch { return '?'; } })();
 const roads = JSON.parse(w.assetText('roads.json'));
 const D = JSON.parse(w.assetText('districts.json'));
 let PLACES = { shops: [], races: [] };
@@ -1080,7 +1081,7 @@ function draw(c) {
   if (!compass.hidden) {
     const deg = Math.round(-rot * 1800 / Math.PI) / 10;
     if (deg !== lastDeg) { needle.style.transform = `rotate(${deg}deg)`; lastDeg = deg; }
-    compass.classList.toggle('below', !turnEl.hidden || !gpsDist.hidden);
+    compass.classList.toggle('below', !gpsDist.hidden);
     compass.classList.toggle('locked', !rotate);
   }
 
@@ -1092,6 +1093,7 @@ const compass = $('compass'), needle = $('needle');
 let lastDeg = NaN;
 const exitsEl = $('exits'), exCells = { left: $('ex_left'), ahead: $('ex_ahead'), right: $('ex_right') };
 const exitsTop = $('exitsTop'), exTop = { left: $('exT_left'), ahead: $('exT_ahead'), right: $('exT_right') };
+$('ver').textContent = `Bayview GPS v${VERSION}`;
 const turnEl = $('turn'), turnIcon = $('turnIcon'), turnDist = $('turnDist'), turnText = $('turnText'), turnEta = $('turnEta');
 const tctx = turnIcon.getContext('2d');
 let lastIcon = '';
@@ -1140,14 +1142,16 @@ function drawExits() {
   exitsTop.hidden = !onTop;
   if (!on) return;
   if (onMap) {
-    exitsEl.classList.toggle('below', !turnEl.hidden);
-    if (turnEl.hidden) gpsDist.hidden = true;              // the panel takes the top spot
+    gpsDist.hidden = true;                                 // the panel takes the top spot
   }
   if (onTop) exitsTop.style.opacity = String(Math.max(0, Math.min(100, S.exitOpacity ?? 85)) / 100);
   if (R.path && R.ps !== R.path) { R.pset = new Set(R.path); R.ps = R.path; }
+  const onRoute = (o) => !!(o && R.path && [...o.nodes].some((v) => R.pset.has(v)));
+  const mine = EX.list.some(onRoute);                       // with a GPS route: only the way you're going
   for (const side of ['left', 'ahead', 'right']) {
-    const o = EX.list.find((e) => e.side === side);
-    const route = !!(o && R.path && [...o.nodes].some((v) => R.pset.has(v)));
+    let o = EX.list.find((e) => e.side === side);
+    const route = onRoute(o);
+    if (mine && !route) o = null;
     const cap = side === 'ahead' ? 'Straight ahead' : `Exit on the ${side}`;
     for (const el of [exCells[side], exTop[side]]) {
       el.classList.toggle('off', !o);
@@ -1376,7 +1380,6 @@ function drawBar(c) {
 }
 
 // ---- Debug recording: last 2 minutes of drive data + marks, saved as a bug report ----
-const VERSION = (() => { try { return JSON.parse(w.assetText('widget.json')).version; } catch { return '?'; } })();
 const DBG = { rows: [], marks: [], errors: [], last: 0, t0: performance.now(), frameMs: 0, flash: 0 };
 const DBG_COLS = ['t_ms', 'x', 'y', 'z', 'yaw', 'speed', 'flags', 'gpsX', 'gpsY', 'routeLeft_m', 'frame_ms', 'roadNode', 'onBridge'];
 // flags: 1 roam, 2 airborne, 4 gps on, 8 route found, 16 under a bridge, 32 north up
