@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "author": "HC88",
   "games": [
     "ug2"

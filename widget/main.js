@@ -1045,13 +1045,14 @@ function drawTurn(c) {
 // ---- Places: shops, garage and race starts (icons drawn once into small sprites) ----
 const PLACE_STYLE = {
   perf: ['#1f63c4', 'Performance shop'], body: ['#1e7d40', 'Body shop'], spec: ['#f2c200', 'Car specialties'],
-  graphics: ['#c62828', 'Graphics shop'], lot: ['#0b7d8f', 'Car lot'], megalow: ['#b0337f', 'Megalow shop'],
+  graphics: ['#c62828', 'Graphics shop'], lot: ['#0b7d8f', 'Car lot'], megalow: ['#1f63c4', 'Mega Low Shop'],
   garage: ['#7b3fc4', 'Garage'], circuit: ['#15181d', 'Circuit'], sprint: ['#15181d', 'Sprint'], drag: ['#15181d', 'Drag'],
   drift: ['#15181d', 'Drift'], streetx: ['#15181d', 'Street X'], url: ['#15181d', 'URL race'], race: ['#15181d', 'Race'],
 };
 const sprites = {};
 function sprite(kind) {
   if (sprites[kind]) return sprites[kind];
+  if (kind === 'megalow') return (sprites[kind] = sprite('perf'));   // a performance shop with its own sign
   const dpr = Math.max(1, window.devicePixelRatio || 1), S0 = 26;
   const c = document.createElement('canvas');
   c.width = c.height = Math.round(S0 * dpr);
@@ -1097,7 +1098,6 @@ function sprite(kind) {
       g.fillStyle = bg; g.fillRect(-1.8, 2, 3.6, 4.5); break;
     }
     case 'lot': g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', 0, 1); break;
-    case 'megalow': g.font = '800 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('M', 0, 1); break;
     default: {                                            // chequered flag
       g.fillRect(-5, -7, 1.6, 14);
       for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) if ((r + q) % 2 === 0) g.fillRect(-3.4 + q * 3, -7 + r * 3, 3, 3);
