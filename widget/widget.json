@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "author": "HC88",
   "games": [
     "ug2"
@@ -389,7 +389,7 @@
     },
     {
       "key": "exportDebug",
-      "label": "Save a bug report file (attach it to a GitHub issue)",
+      "label": "Bug report file (attach to a GitHub issue)",
       "type": "button",
       "buttonLabel": "Save report",
       "group": "Bug reports"
