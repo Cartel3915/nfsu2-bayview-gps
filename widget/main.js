@@ -500,9 +500,10 @@ function updateRamp(c, now) {
   nodes.forEach((v, i) => { RAMP.pts[i * 2] = RG.X[v]; RAMP.pts[i * 2 + 1] = RG.Y[v]; });
 }
 // Keep driving "most straight" at each split; returns the node where you'd be after len metres.
-function follow(w, len) {
+function follow(w, len, seen) {
   let d = 0, nodes = w;
   for (let hop = 0; hop < 12; hop++) {
+    if (seen) for (const v of nodes) seen.push(v);
     for (let i = 1; i < nodes.length; i++) d += Math.hypot(RG.X[nodes[i]] - RG.X[nodes[i - 1]], RG.Y[nodes[i]] - RG.Y[nodes[i - 1]]);
     const j = nodes[nodes.length - 1], pj = nodes[nodes.length - 2];
     if (d >= len || pj === undefined) return j;
@@ -533,6 +534,8 @@ function updateExits(fwd) {
   const dirAt = j > pj && RG.seg[j] === RG.seg[pj] ? 1 : -1;
   const opts = onward(j, dirAt, hx / L, hy / L);
   if (opts.length < 2) return;
+  const here = placeAt(RG.X[j], RG.Y[j]), hereName = here.n || here.d;
+  const onHw = RG.C[j] === 3;
   const list = opts.map(([q, qd]) => {
     const w = walk(q, qd, 900);
     let i = 0, run = 0;
@@ -540,9 +543,21 @@ function updateExits(fwd) {
     let a = Math.atan2(RG.Y[w[i]] - RG.Y[j], RG.X[w[i]] - RG.X[j]) - h0;
     while (a > Math.PI) a -= 2 * Math.PI;
     while (a < -Math.PI) a += 2 * Math.PI;
-    const e = follow(w, 2000), pl = placeAt(RG.X[e], RG.Y[e]);
-    return { a, name: pl.n || pl.d || '', nodes: new Set(w.slice(0, 6)) };
+    // Name: the first new area this way enters (like a road sign), or "Highway" when it climbs onto one.
+    const seen = [];
+    follow(w, 1500, seen);
+    let name = '', dist = 0, hw = false;
+    for (let i = 0; i < seen.length; i += 3) {
+      const v = seen[i];
+      if (i) dist += Math.hypot(RG.X[v] - RG.X[seen[i - 3]], RG.Y[v] - RG.Y[seen[i - 3]]);
+      if (!onHw && dist < 600 && RG.C[v] === 3) hw = true;
+      const pl = placeAt(RG.X[v], RG.Y[v]), nm = pl.n || pl.d;
+      if (nm && nm !== hereName) { name = nm; break; }
+    }
+    if (hw) name = name ? `Highway · ${name}` : 'Highway';
+    return { a, name, nodes: new Set(w.slice(0, 6)) };
   });
+  if (list.every((o) => o.name === list[0].name)) for (const o of list) o.name = '';   // same name: arrows only
   list.sort((p, q) => q.a - p.a);                          // most left first
   const ahead = list.reduce((b, o) => (Math.abs(o.a) < Math.abs(b.a) ? o : b), list[0]);
   for (const o of list) o.side = o === ahead ? 'ahead' : o.a > 0 ? 'left' : 'right';
