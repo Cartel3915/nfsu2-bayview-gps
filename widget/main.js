@@ -501,6 +501,32 @@ function underHighway(k) {
   });
   return yes;
 }
+// Keep the shown exits steady: a new split replaces the shown one only after it has been seen
+// 3 times in a row (~0.75 s); the shown one stays until you pass it, or ~1.5 s without a match.
+const XS = { shown: null, at: [0, 0], cand: null, candAt: [0, 0], n: 0, lost: 0 };
+function sigOf(list) { return list.map((o) => o.side + ':' + o.name).join('|'); }
+function steadyExits(c, now) {
+  const fresh = EX.list, fAt = fresh ? [RG.X[EX.split], RG.Y[EX.split]] : null;
+  const same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 30;
+  const ahead = (p) => {                                    // still in front of the car?
+    const vx = p[0] - c.pos[0], vy = p[1] - c.pos[1];
+    return vx * Math.cos(c.yaw) + vy * Math.sin(c.yaw) > -5 && Math.hypot(vx, vy) < EXIT_RANGE + 100;
+  };
+  if (XS.shown && !ahead(XS.at)) XS.shown = null;           // passed it
+  if (fresh && XS.shown && same(fAt, XS.at)) {              // same split: refresh names and distance
+    XS.shown = fresh; XS.at = fAt; XS.lost = now; XS.n = 0;
+  } else if (fresh) {
+    if (XS.cand && same(fAt, XS.candAt) && sigOf(fresh) === sigOf(XS.cand)) XS.n++;
+    else { XS.cand = fresh; XS.candAt = fAt; XS.n = 1; }
+    XS.cand = fresh;
+    if (!XS.shown || XS.n >= 3) { XS.shown = fresh; XS.at = fAt; XS.lost = now; XS.n = 0; }
+  } else {
+    XS.cand = null; XS.n = 0;
+    if (XS.shown && now - XS.lost > 1500) XS.shown = null;
+  }
+  EX.list = XS.shown;
+  if (XS.shown) EX.dist = Math.hypot(XS.at[0] - c.pos[0], XS.at[1] - c.pos[1]);
+}
 function updateRamp(c, now) {
   const [x, y] = c.pos;
   if (now - RAMP.last < 250) return;
@@ -511,12 +537,13 @@ function updateRamp(c, now) {
     return bd < 18;
   })();
   const k = Math.abs(c.speed || 0) < 2 ? -1 : matchNode(x, y, c.yaw, 12, c.pos[2]);
-  if (k < 0) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
+  if (k < 0) { if (!keep) RAMP.pts = null; EX.list = null; steadyExits(c, now); return; }
   const dir = Math.cos(RG.H[k] - c.yaw) >= 0 ? 1 : -1;
   // Only on highways, bridges and their ramps (several exits); not on city streets.
-  if (!HWN[k] || underHighway(k)) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
+  if (!HWN[k] || underHighway(k)) { if (!keep) RAMP.pts = null; EX.list = null; steadyExits(c, now); return; }
   const fwd = walk(k, dir, 2500);
-  updateExits(fwd);
+  updateExits(fwd, c);
+  steadyExits(c, now);
   if (keep && now - RAMP.made < 4000) return;
   RAMP.pts = null;
   if (HI[k] && !EX.list) return;                // plain highway, no exit coming: nothing to show
@@ -550,13 +577,19 @@ function follow(w, len, seen) {
 }
 
 // Where the road splits ahead: one entry per way out, sorted left to right, with the area it leads to.
-function updateExits(fwd) {
+const EXIT_RANGE = 1000;                                  // metres ahead to look for the next split
+function updateExits(fwd, c) {
   EX.list = null;
   if (fwd.length < 3) return;
   let d = 0;
   for (let i = 1; i < fwd.length; i++) d += Math.hypot(RG.X[fwd[i]] - RG.X[fwd[i - 1]], RG.Y[fwd[i]] - RG.Y[fwd[i - 1]]);
-  if (d > 1500) return;
+  if (d > EXIT_RANGE) return;
   const j = fwd[fwd.length - 1], pj = fwd[fwd.length - 2];
+  if (c) {                                                  // only splits in the car's beam, not behind walls to the side
+    const vx = RG.X[j] - c.pos[0], vy = RG.Y[j] - c.pos[1], vd = Math.hypot(vx, vy);
+    const cone = vd < 40 ? 0.17 : 0.64;                     // ~80 deg close by, ~50 deg further on
+    if (vd > 8 && (vx * Math.cos(c.yaw) + vy * Math.sin(c.yaw)) / vd < cone) return;
+  }
   const hx = RG.X[j] - RG.X[pj], hy = RG.Y[j] - RG.Y[pj], L = Math.hypot(hx, hy) || 1;
   const h0 = Math.atan2(hy, hx);
   const dirAt = j > pj && RG.seg[j] === RG.seg[pj] ? 1 : -1;
@@ -1081,11 +1114,12 @@ function drawExits() {
   for (const side of ['left', 'ahead', 'right']) {
     const o = EX.list.find((e) => e.side === side);
     const route = !!(o && R.path && [...o.nodes].some((v) => R.pset.has(v)));
-    const t = o ? o.name || (side === 'ahead' ? 'Ahead' : side === 'left' ? 'Left' : 'Right') : '';
+    const cap = side === 'ahead' ? 'Straight ahead' : `Exit on the ${side}`;
     for (const el of [exCells[side], exTop[side]]) {
       el.classList.toggle('off', !o);
       el.classList.toggle('route', route);
-      setText(el.lastChild, t);
+      setText(el.children[1], o ? cap : '');
+      setText(el.lastChild, o ? o.name : '');
     }
   }
 }
