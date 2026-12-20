@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.14.1",
+  "version": "0.15.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -251,6 +251,20 @@
         "key": "route",
         "eq": true
       }
+    },
+    {
+      "key": "dimOthers",
+      "label": "Fade other roads while a route is shown",
+      "type": "bool",
+      "default": true,
+      "group": "Navigation"
+    },
+    {
+      "key": "rampHighlight",
+      "label": "Highlight your ramp in interchanges",
+      "type": "bool",
+      "default": true,
+      "group": "Navigation"
     },
     {
       "key": "showShops",

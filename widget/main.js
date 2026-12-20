@@ -381,6 +381,75 @@ let learned = [];             // [[x, y, x, y, ...], ...]
 try { learned = JSON.parse(w.getKV(LEARN_KEY) || '[]'); } catch { learned = []; }
 let crumb = null, lastCrumb = null, dirty = false, lastSave = 0;
 
+// ---- Interchange highlight: the ramp you're on, from where it starts to the next split ----
+const RAMP = { pts: null, nodes: null, last: -1e9 };
+function inInterchange(x, y) {                      // several roads around you and a highway/bridge close by
+  const segs = new Set();
+  let big = false;
+  RG.near(x, y, 350, (k) => {
+    const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
+    if (d < 80) segs.add(RG.seg[k]);
+    if (d < 350 && (RG.C[k] === 3 || UP[k])) big = true;
+  });
+  return big && segs.size >= 4;
+}
+// Ways to go on from node j when travelling along (hx, hy); returns [[node, dir], ...] one per piece.
+function onward(j, dir, hx, hy) {
+  const out = [], { X, Y, seg, adj } = RG;
+  const step = (q, d) => {
+    const q2 = q + d;
+    if (q2 < 0 || q2 >= RG.n || seg[q2] !== seg[q]) return false;
+    const dx = X[q2] - X[q], dy = Y[q2] - Y[q], L = Math.hypot(dx, dy) || 1;
+    return (dx * hx + dy * hy) / L > 0.5;
+  };
+  if (step(j, dir)) out.push([j, dir]);
+  const a = adj[j], used = new Set([seg[j]]);
+  for (let i = 0; i < a.length; i += 3) {
+    const q = a[i];
+    if (a[i + 2] !== 0 || used.has(seg[q])) continue;
+    for (const d of [1, -1]) if (step(q, d)) { out.push([q, d]); used.add(seg[q]); break; }
+  }
+  return out;
+}
+// Walk from node k in direction dir until the road splits (or merges, going back); max len metres.
+function walk(k, dir, len) {
+  const { X, Y } = RG, nodes = [k];
+  let d = 0, j = k, jd = dir, hx = Math.cos(RG.H[k]) * dir, hy = Math.sin(RG.H[k]) * dir;
+  for (let guard = 0; guard < 2000 && d < len; guard++) {
+    const opts = onward(j, jd, hx, hy);
+    if (opts.length !== 1 && d > 25) break;              // split ahead: the next interchange starts here
+    if (!opts.length) break;
+    let [q, qd] = opts[0];
+    if (opts.length > 1) [q, qd] = opts.find((o) => o[0] === j) || opts[0];
+    if (q !== j) { nodes.push(q); j = q; jd = qd; }
+    const n2 = j + jd;
+    const dx = X[n2] - X[j], dy = Y[n2] - Y[j], L = Math.hypot(dx, dy) || 1;
+    hx = dx / L; hy = dy / L; d += L;
+    nodes.push(n2); j = n2;
+  }
+  return nodes;
+}
+function updateRamp(c, now) {
+  const [x, y] = c.pos;
+  if (RAMP.pts) {                                           // keep it while you stay on it
+    let bd = Infinity;
+    for (let i = 0; i < RAMP.pts.length; i += 2) bd = Math.min(bd, Math.hypot(RAMP.pts[i] - x, RAMP.pts[i + 1] - y));
+    if (bd < 18 && now - RAMP.last < 4000) return;
+  }
+  if (now - RAMP.last < 250) return;
+  RAMP.last = now; RAMP.pts = null;
+  if (Math.abs(c.speed || 0) < 2 || !inInterchange(x, y)) return;
+  const k = matchNode(x, y, c.yaw, 12);
+  if (k < 0) return;
+  const dir = Math.cos(RG.H[k] - c.yaw) >= 0 ? 1 : -1;
+  const back = walk(k, -dir, 500), fwd = walk(k, dir, 2500);
+  const nodes = back.reverse().concat(fwd.slice(1));
+  if (nodes.length < 3) return;
+  RAMP.nodes = nodes;
+  RAMP.pts = new Float32Array(nodes.length * 2);
+  nodes.forEach((v, i) => { RAMP.pts[i * 2] = RG.X[v]; RAMP.pts[i * 2 + 1] = RG.Y[v]; });
+}
+
 function learn(c) {
   if (S.learn === false || !c.state.roam || c.airborne || Math.abs(c.speed || 0) < 4) { endCrumb(); return; }
   const [x, y] = c.pos;
@@ -442,9 +511,9 @@ function surveySave(now) {
 // ---- Themes (Waze-like) --------------------------------------------------
 const THEMES = {
   night: { bg: '#1f2833', lot: '#334052', casing: '#0d1218', roads: ['#3b4858', '#71839a', '#d3dce6', '#f6b93b'],
-    hwCasing: '#6b4300', route: '#4fb3ff', routeCasing: '#0b3d91', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
+    hwCasing: '#6b4300', route: '#1f9dff', routeCasing: '#062a6b', ramp: '#3fe0ff', rampCasing: '#05505e', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
   day: { bg: '#e9edf1', lot: '#d8dee5', casing: '#9aa7b5', roads: ['#d5dce3', '#ffffff', '#fff2a6', '#ffb02e'],
-    hwCasing: '#b87400', route: '#1a73e8', routeCasing: '#0b3d91', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
+    hwCasing: '#b87400', route: '#0066ff', routeCasing: '#002a80', ramp: '#00a8c6', rampCasing: '#004a58', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
 };
 
 // ---- Tile cache --------------------------------------------------------------
@@ -691,6 +760,23 @@ function draw(c) {
     ctx.stroke();
   }
 
+  // While a route (or ramp) is shown, other roads fade so the line stands out.
+  const showRamp = !R.path && S.rampHighlight !== false && RAMP.pts;
+  const dim = (R.path || showRamp) && S.dimOthers !== false;
+  if (dim) {
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 0.6; ctx.fillStyle = T.bg; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.restore();
+  }
+  if (showRamp) {
+    const q = RAMP.pts;
+    ctx.beginPath(); ctx.moveTo(q[0], q[1]);
+    for (let i = 2; i < q.length; i += 2) ctx.lineTo(q[i], q[i + 1]);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = T.rampCasing; ctx.lineWidth = 13 / s; ctx.stroke();
+    ctx.strokeStyle = T.ramp; ctx.lineWidth = 8 / s; ctx.stroke();
+  }
+
   // Elevation layers drawn live: bridge above you turns see-through; route passes under bridges.
   const runsNear = (r, want) => {
     const out = [], seen = new Set();
@@ -728,8 +814,11 @@ function draw(c) {
       const bridges = runsNear(Math.min(reach, 600), (q) => q.up);
       if (bridges.length) {
         ctx.save();
+        shape(bridges); ctx.fillStyle = T.bg; ctx.fill('nonzero');
+        if (dim) ctx.globalAlpha = 0.4;
         shape(bridges); ctx.strokeStyle = T.hwCasing; lx(3); ctx.stroke();
         fillBy(bridges);
+        ctx.globalAlpha = 1;
         shape(bridges); ctx.clip('nonzero');
         ctx.beginPath(); ctx.moveTo(px, py);
         for (let i = R.at + 1; i < m; i++) ctx.lineTo(pts[i * 2], pts[i * 2 + 1]);
@@ -1073,6 +1162,7 @@ w.on('car', (c) => {
     learnHeight(c, t0);
     saveHeights(t0);
     updateRoute(c, t0);
+    updateRamp(c, t0);
     draw(c);
     drawBar(c);
   } catch (e) { dbgError(e && e.stack ? e.stack : e); }
