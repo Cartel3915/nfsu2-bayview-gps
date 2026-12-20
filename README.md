@@ -13,6 +13,40 @@ It also has bridges that stand out (heights are learned while you drive), a see-
 
 It only uses the game's own widget feeds for **your** car. It doesn't show other players and doesn't hack game memory, so it follows the [site rules](https://nfsu2.xyz/llms.txt).
 
+## Project status
+
+**Current version: v0.18.0 (alpha).** See [CHANGELOG.md](CHANGELOG.md) for every version.
+
+Branches: `main` holds the latest stable code. `testing` is where alpha and beta builds land first.
+
+### Done
+- Road map: highways, main roads, side streets, parking lots, plazas and short-cuts
+- District and neighbourhood names
+- Turn-by-turn route to the GPS target (fastest or shortest), with time and distance left
+- Elevation: bridges, see-through bridges, heights learned while driving
+- Exit panel on highways (left / ahead / right with area names), on the map or at the top of the screen
+- Interchange ramp highlight
+- Shops, garage and race starts with icons and labels
+- Compass, night and day themes, 3D tilt, auto-zoom, look-ahead
+- Bug reports (Alt+B marks and a report file)
+
+### Known bugs
+- **Stacked roads:** the route sometimes uses the road above or below you instead of the one you're on. A navigation rebuild that uses height (Z) is planned.
+- **Raised city roads** (bridges that aren't highways) can show at ground level, so streets that pass under them look connected.
+- **Heights are learned by driving:** before you've driven a road, its level is a guess.
+- **Missing roads:** a few real roads have no game route data (for example under the overpass at x -107 y -78).
+- **Exit names** are area names, not the real sign text, and the area sign symbols aren't shown yet.
+- **Race types** (sprint, circuit, drift...) are guessed from event numbers.
+- **Build scripts** haven't been tested on a local PC game install yet.
+- **Coordinates** are shown by default while testing (this will be switched off for the stable release).
+
+### Planned
+- Navigation rebuild with height (Z) for matching and routing
+- Area sign symbols next to exit names
+- Update notice (version and a link to the releases page)
+
+Want to help? Check the [issues](../../issues) or open a new one.
+
 ## Install (players)
 
 The game's road data belongs to EA, so it isn't included here. You build the widget once on your computer, and the script reads the roads from the game files.
