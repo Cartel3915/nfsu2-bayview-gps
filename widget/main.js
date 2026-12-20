@@ -158,6 +158,29 @@ function nearestNode(x, y, r = 60) {
   return best;
 }
 
+// Two road points on different levels (learned heights, or a parallel link between bridge and ground).
+// pen > 0 = a lane-change link; those never join a bridge and the road below it.
+function otherLevel(u, v, pen = 0) {
+  if (!isNaN(Z[u]) && !isNaN(Z[v])) return Math.abs(Z[u] - Z[v]) > 4.5;
+  return pen > 0 && UP[u] !== UP[v];
+}
+
+// Start of a route: a road point near the car, going your way, on your level.
+function startNode(c) {
+  const [x, y, z] = c.pos, moving = Math.abs(c.speed || 0) > 1;
+  let best = -1, bs = Infinity;
+  RG.near(x, y, 40, (k) => {
+    const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
+    if (d > 40) return;
+    let sc = d;
+    if (moving && Math.abs(Math.cos(RG.H[k] - c.yaw)) < 0.7) sc += 30;
+    if (!isNaN(Z[k]) && z !== undefined) { if (Math.abs(Z[k] - z) > 4) sc += 200; }
+    else if (E.node >= 0 && UP[k] !== E.up) sc += 60;
+    if (sc < bs) { bs = sc; best = k; }
+  });
+  return best >= 0 ? best : nearestNode(x, y, 80);
+}
+
 // A* with a binary heap. Returns node list or null.
 function findRoute(from, to, fastest, yaw) {
   const { n, X, Y, C, adj } = RG;
@@ -194,6 +217,7 @@ function findRoute(from, to, fastest, yaw) {
     const a = adj[u];
     for (let i = 0; i < a.length; i += 3) {
       const v = a[i];
+      if (otherLevel(u, v, a[i + 2])) continue;     // no jumping between stacked roads
       const cost = fastest ? a[i + 1] / SPEED[Math.min(C[u], C[v])] + a[i + 2] : a[i + 1] + a[i + 2] * 10;
       let nd = g[u] + cost;
       if (u === from && yaw !== undefined &&                // starting backwards costs a U-turn
@@ -227,9 +251,10 @@ function setRuns(P) {
 }
 for (const P of polys) setRuns(P);
 
-function matchNode(x, y, yaw, r = 7) {             // nearest road point that runs along the car
+function matchNode(x, y, yaw, r = 7, z) {          // nearest road point that runs along the car (on your level)
   let best = -1, bd = r;
   RG.near(x, y, r, (k) => {
+    if (z !== undefined && !isNaN(Z[k]) && Math.abs(Z[k] - z) > 4) return;
     const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
     if (d < bd && Math.abs(Math.cos(RG.H[k] - yaw)) > 0.8) { bd = d; best = k; }
   });
@@ -285,7 +310,7 @@ try {                                             // saved heights: [x, y, z, ..
 const E = { last: null, lastRelevel: 0, dirty: false, lastSave: 0, node: -1, up: 0 };
 function learnHeight(c, now) {
   const [x, y, z] = c.pos;
-  E.node = matchNode(x, y, c.yaw);
+  E.node = matchNode(x, y, c.yaw, 7, z);
   E.up = E.node >= 0 ? UP[E.node] : 0;
   if (S.learnHeights === false || !c.state.roam || c.airborne || Math.abs(c.speed || 0) < 3 || E.node < 0) return;
   if (E.last && Math.hypot(E.last[0] - x, E.last[1] - y) < 4) return;
@@ -364,7 +389,7 @@ function updateRoute(c, now) {
   }
   if ((moved || off || !R.path) && now - R.last > (R.path || moved ? 800 : 3000)) {
     R.last = now; R.target = [gx, gy]; R.mode = mode;
-    const a = nearestNode(px, py, 80);
+    const a = startNode(c);
     let b = nearestNode(gx, gy, 300);
     if (b < 0) b = nearestNode(gx, gy, 1500);        // target far from any road: go as close as we can
     const t0 = performance.now();
@@ -406,7 +431,7 @@ function onward(j, dir, hx, hy) {
   const a = adj[j], used = new Set([seg[j]]);
   for (let i = 0; i < a.length; i += 3) {
     const q = a[i];
-    if (a[i + 2] !== 0 || used.has(seg[q])) continue;
+    if (a[i + 2] !== 0 || used.has(seg[q]) || otherLevel(j, q)) continue;
     for (const d of [1, -1]) if (step(q, d)) { out.push([q, d]); used.add(seg[q]); break; }
   }
   return out;
@@ -439,7 +464,7 @@ function updateRamp(c, now) {
   if (now - RAMP.last < 250) return;
   RAMP.last = now; RAMP.pts = null;
   if (Math.abs(c.speed || 0) < 2 || !inInterchange(x, y)) return;
-  const k = matchNode(x, y, c.yaw, 12);
+  const k = matchNode(x, y, c.yaw, 12, c.pos[2]);
   if (k < 0) return;
   const dir = Math.cos(RG.H[k] - c.yaw) >= 0 ? 1 : -1;
   const back = walk(k, -dir, 500), fwd = walk(k, dir, 2500);
@@ -511,9 +536,9 @@ function surveySave(now) {
 // ---- Themes (Waze-like) --------------------------------------------------
 const THEMES = {
   night: { bg: '#1f2833', lot: '#334052', casing: '#0d1218', roads: ['#3b4858', '#71839a', '#d3dce6', '#f6b93b'],
-    hwCasing: '#6b4300', route: '#1f9dff', routeCasing: '#062a6b', ramp: '#3fe0ff', rampCasing: '#05505e', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
+    hwCasing: '#6b4300', route: '#3fe0ff', routeCasing: '#05505e', ramp: '#ffffff', rampCasing: '#0d1218', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
   day: { bg: '#e9edf1', lot: '#d8dee5', casing: '#9aa7b5', roads: ['#d5dce3', '#ffffff', '#fff2a6', '#ffb02e'],
-    hwCasing: '#b87400', route: '#0066ff', routeCasing: '#002a80', ramp: '#00a8c6', rampCasing: '#004a58', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
+    hwCasing: '#b87400', route: '#0098c8', routeCasing: '#003f52', ramp: '#ffffff', rampCasing: '#5f6b7a', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
 };
 
 // ---- Tile cache --------------------------------------------------------------
