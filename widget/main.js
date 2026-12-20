@@ -237,7 +237,35 @@ function findRoute(from, to, fastest, yaw) {
 const ELEV_KEY = 'heights.v1';
 const Z = new Float32Array(RG.n).fill(NaN);       // learned height per road point
 const UP = new Uint8Array(RG.n);                  // 1 = bridge / above the roads around it
-for (let k = 0; k < RG.n; k++) UP[k] = RG.C[k] === 3 ? 1 : 0;
+// Highway level: class-3 roads, plus lanes of the same freeway that the route data files under city
+// roads (drawn white on the game map and running right beside a highway for nearly all their length).
+const HI = (() => {
+  const hw = new Set(roads.hw || []), hi = new Uint8Array(RG.n);
+  for (let k = 0; k < RG.n; k++) hi[k] = RG.C[k] === 3 ? 1 : 0;
+  // A white piece joins the highway level when nearly all of it runs beside highway-level road.
+  const pass = (r, cos, need) => {
+    const cnt = new Map();
+    for (let k = 0; k < RG.n; k++) {
+      if (hi[k] || !hw.has(RG.seg[k])) continue;
+      let near = false;
+      RG.near(RG.X[k], RG.Y[k], r, (j) => {
+        if (!near && hi[j] && Math.abs(Math.cos(RG.H[j] - RG.H[k])) > cos &&
+          Math.hypot(RG.X[j] - RG.X[k], RG.Y[j] - RG.Y[k]) < r) near = true;
+      });
+      const c = cnt.get(RG.seg[k]) || [0, 0];
+      c[0]++; if (near) c[1]++;
+      cnt.set(RG.seg[k], c);
+    }
+    const add = new Set();
+    for (const [s, [n, m]] of cnt) if (n >= 8 && m / n >= need) add.add(s);
+    for (let k = 0; k < RG.n; k++) if (add.has(RG.seg[k])) hi[k] = 1;
+    return add.size;
+  };
+  pass(12, 0.95, 0.9);                            // lanes right beside a highway
+  for (let i = 0; i < 3 && pass(25, 0.8, 0.85); i++);   // then the lanes and links next to those
+  return hi;
+})();
+for (let k = 0; k < RG.n; k++) UP[k] = HI[k];
 
 function setRuns(P) {
   P.runs = [];
@@ -287,7 +315,7 @@ function relevel(x, y, r = 50) {
       });
       if (bj >= 0) z = Z[bj];
     }
-    if (isNaN(z)) up = C[k] === 3 ? 1 : 0;
+    if (isNaN(z)) up = HI[k];
     else {
       let lower = false, same = false;
       RG.near(X[k], Y[k], 40, (j) => {
@@ -295,7 +323,7 @@ function relevel(x, y, r = 50) {
         if (Z[j] < z - 4.5) lower = true;
         else if (Math.abs(Z[j] - z) < 2 && Math.abs(Math.sin(H[j] - H[k])) > 0.35) same = true;
       });
-      up = lower ? 1 : same ? 0 : (C[k] === 3 ? 1 : 0);
+      up = lower ? 1 : same ? 0 : HI[k];
     }
     if (UP[k] !== up) { UP[k] = up; changed.add(seg[k]); }
   });
@@ -465,10 +493,10 @@ function walk(k, dir, len) {
 const EX = { list: null, dist: 0, split: -1 };           // exits at the next split ahead
 // A ground road running right under a highway looks white on the game map too: not a ramp.
 function underHighway(k) {
-  if (UP[k] || RG.C[k] === 3) return false;
+  if (UP[k] || HI[k]) return false;
   let yes = false;
   RG.near(RG.X[k], RG.Y[k], 15, (j) => {
-    if (!yes && (UP[j] || RG.C[j] === 3) && Math.abs(Math.cos(RG.H[j] - RG.H[k])) > 0.8 &&
+    if (!yes && (UP[j] || HI[j]) && Math.abs(Math.cos(RG.H[j] - RG.H[k])) > 0.8 &&
       Math.hypot(RG.X[j] - RG.X[k], RG.Y[j] - RG.Y[k]) < 15 && (isNaN(Z[j]) || isNaN(Z[k]) || Z[j] - Z[k] > 4)) yes = true;
   });
   return yes;
@@ -491,7 +519,7 @@ function updateRamp(c, now) {
   updateExits(fwd);
   if (keep && now - RAMP.made < 4000) return;
   RAMP.pts = null;
-  if (RG.C[k] === 3 && !EX.list) return;                // plain highway, no exit coming: nothing to show
+  if (HI[k] && !EX.list) return;                // plain highway, no exit coming: nothing to show
   const back = walk(k, -dir, 500);
   const nodes = back.reverse().concat(fwd.slice(1));
   if (nodes.length < 3) return;
@@ -535,7 +563,7 @@ function updateExits(fwd) {
   const opts = onward(j, dirAt, hx / L, hy / L);
   if (opts.length < 2) return;
   const here = placeAt(RG.X[j], RG.Y[j]), hereName = here.n || here.d;
-  const onHw = RG.C[j] === 3;
+  const onHw = HI[j] === 1;
   const list = opts.map(([q, qd]) => {
     const w = walk(q, qd, 900);
     let i = 0, run = 0;
@@ -550,7 +578,7 @@ function updateExits(fwd) {
     for (let i = 0; i < seen.length; i += 3) {
       const v = seen[i];
       if (i) dist += Math.hypot(RG.X[v] - RG.X[seen[i - 3]], RG.Y[v] - RG.Y[seen[i - 3]]);
-      if (!onHw && dist < 600 && RG.C[v] === 3) hw = true;
+      if (!onHw && dist < 600 && HI[v]) hw = true;
       const pl = placeAt(RG.X[v], RG.Y[v]), nm = pl.n || pl.d;
       if (nm && nm !== hereName) { name = nm; break; }
     }
@@ -591,7 +619,7 @@ function saveLearned(now) {
 w.on('action', (k) => {
   if (k === 'exportDebug') dbgExport();
   if (k === 'forgetLearned') { learned = []; w.setKV(LEARN_KEY, null); tiles.clear(); }
-  if (k === 'forgetHeights') { Z.fill(NaN); for (let i = 0; i < RG.n; i++) UP[i] = RG.C[i] === 3 ? 1 : 0; for (const P of polys) setRuns(P); w.setKV(ELEV_KEY, null); tiles.clear(); }
+  if (k === 'forgetHeights') { Z.fill(NaN); for (let i = 0; i < RG.n; i++) UP[i] = HI[i]; for (const P of polys) setRuns(P); w.setKV(ELEV_KEY, null); tiles.clear(); }
   if (k === 'clearSurvey') { survey = []; w.setKV(SURVEY_KEY, null); }
   if (k === 'exportSurvey') {
     w.setKV(SURVEY_KEY, JSON.stringify(survey));
