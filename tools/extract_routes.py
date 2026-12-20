@@ -15,16 +15,20 @@ Format notes (thanks to OpenUG2 docs/FORMATS.md, MIT):
 import argparse, json, os, struct, sys, urllib.request
 
 REGIONS = ['L4RA', 'L4RB', 'L4RC', 'L4RD', 'L4RF', 'L4RG']
-URL = 'https://nfsu2.xyz/data/TRACKS/ROUTES{r}/RoutesFreeRoam.bin'
+
+
+def load_file(region, name, folder):
+    if folder:
+        with open(os.path.join(folder, 'TRACKS', 'ROUTES' + region, name), 'rb') as f:
+            return f.read()
+    url = f'https://nfsu2.xyz/data/TRACKS/ROUTES{region}/{name}'
+    req = urllib.request.Request(url, headers={'User-Agent': 'bayview-gps-build'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read()
 
 
 def load(region, folder):
-    if folder:
-        with open(os.path.join(folder, 'TRACKS', 'ROUTES' + region, 'RoutesFreeRoam.bin'), 'rb') as f:
-            return f.read()
-    req = urllib.request.Request(URL.format(r=region), headers={'User-Agent': 'bayview-gps-build'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read()
+    return load_file(region, 'RoutesFreeRoam.bin', folder)
 
 
 def parse(buf):

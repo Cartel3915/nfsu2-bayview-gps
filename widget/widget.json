@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -186,6 +186,27 @@
       "group": "Look"
     },
     {
+      "key": "carIcon",
+      "label": "Car icon",
+      "type": "select",
+      "options": [
+        {
+          "value": "arrow",
+          "label": "Arrow"
+        },
+        {
+          "value": "car",
+          "label": "Car"
+        },
+        {
+          "value": "dot",
+          "label": "Dot"
+        }
+      ],
+      "default": "arrow",
+      "group": "Look"
+    },
+    {
       "key": "car",
       "label": "Car colour",
       "type": "color",
@@ -230,6 +251,20 @@
         "key": "route",
         "eq": true
       }
+    },
+    {
+      "key": "showShops",
+      "label": "Show shops and garage",
+      "type": "bool",
+      "default": true,
+      "group": "Places"
+    },
+    {
+      "key": "showRaces",
+      "label": "Show race starts (when zoomed in)",
+      "type": "bool",
+      "default": true,
+      "group": "Places"
     },
     {
       "key": "learn",

@@ -14,6 +14,7 @@ from collections import defaultdict
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import extract_routes  # noqa: E402
+import extract_places  # noqa: E402
 
 SNAP = 6.0     # metres: road ends closer than this are connected
 STEP = 8.0     # metres: max spacing after smoothing
@@ -88,17 +89,52 @@ def build_roads(raw):
             'segs': out}
 
 
+def build_places(places, roads):
+    """Keep places that are on the free-roam map; merge race starts at the same spot."""
+    cell = defaultdict(list)
+    for f in roads['segs']:
+        for k in range(1, len(f), 4):
+            cell[(int(f[k] // 50), int(f[k + 1] // 50))].append((f[k], f[k + 1]))
+
+    def near_road(x, y, r=80):
+        for dx in (-2, -1, 0, 1, 2):
+            for dy in (-2, -1, 0, 1, 2):
+                for px, py in cell.get((int(x // 50) + dx, int(y // 50) + dy), ()):
+                    if math.hypot(px - x, py - y) <= r:
+                        return True
+        return False
+    shops = list(places['shops'])
+    races = []
+    for ev, kind, x, y, z in places['races']:
+        if not near_road(x, y):
+            continue
+        same = next((r for r in races if r[0] == kind and math.hypot(r[1] - x, r[2] - y) < 60), None)
+        if same:
+            same[4] += 1
+        else:
+            races.append([kind, x, y, z, 1])
+    print(f'places: {len(shops)} shops, {len(races)} race starts', file=sys.stderr)
+    return {'v': 1, 'fmt': 'shops [kind,x,y,z]; races [kind,x,y,z,events]', 'shops': shops, 'races': races}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--game', help='your NFSU2 folder (contains TRACKS). Default: download from nfsu2.xyz')
     ap.add_argument('--raw', help='use an already extracted raw.json')
+    ap.add_argument('--places', help='use an already extracted places.json')
     ap.add_argument('-o', '--out', default=os.path.join(ROOT, 'dist', 'bayview-gps-widget.zip'))
     a = ap.parse_args()
     if a.raw:
         raw = json.load(open(a.raw))
     else:
         raw = {r: extract_routes.parse(extract_routes.load(r, a.game)) for r in extract_routes.REGIONS}
-    roads = json.dumps(build_roads(raw), separators=(',', ':'))
+    road_data = build_roads(raw)
+    roads = json.dumps(road_data, separators=(',', ':'))
+    if a.places:
+        pl = json.load(open(a.places))
+    else:
+        pl = extract_places.extract(a.game)
+    places = json.dumps(build_places(pl, road_data), separators=(',', ':'))
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     w = os.path.join(ROOT, 'widget')
     with zipfile.ZipFile(a.out, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -106,6 +142,7 @@ def main():
             z.write(os.path.join(w, f), f)
         z.write(os.path.join(ROOT, 'data', 'districts.json'), 'districts.json')
         z.writestr('roads.json', roads)
+        z.writestr('places.json', places)
     print('built', a.out, file=sys.stderr)
 
 

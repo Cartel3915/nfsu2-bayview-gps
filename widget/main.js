@@ -3,6 +3,8 @@
 const w = window.nfsu2Widget;
 const roads = JSON.parse(w.assetText('roads.json'));
 const D = JSON.parse(w.assetText('districts.json'));
+let PLACES = { shops: [], races: [] };
+try { PLACES = JSON.parse(w.assetText('places.json')); } catch { /* built without places */ }
 
 // ---- Road data -----------------------------------------------------------
 // Each piece: [class, x, y, wLeft, wRight, ...]. Class 0 minor, 1 local, 2 main, 3 highway.
@@ -717,6 +719,8 @@ function draw(c) {
     return [cx + dx * cs - dy * sn, cy - (dx * sn + dy * cs)];
   };
 
+  drawPlaces(toScreen, ox, size, H, span, px, py);
+
   // GPS target pin (kept at the edge when off the map).
   let showDist = false;
   if (c.gps && c.gps.on) {
@@ -820,6 +824,72 @@ function drawTurn(c) {
   setText(turnEta, `${fmtTime(R.time[m - 1] - R.time[R.at])} · ${fmtDist(left, c.units)}`);
 }
 
+
+// ---- Places: shops, garage and race starts (icons drawn once into small sprites) ----
+const PLACE_STYLE = {
+  perf: ['#1f63c4', 'Performance shop'], body: ['#1e7d40', 'Body shop'], spec: ['#f2c200', 'Car specialties'],
+  graphics: ['#c62828', 'Graphics shop'], lot: ['#0b7d8f', 'Car lot'], megalow: ['#7b3fc4', 'Megalow shop'],
+  garage: ['#44505e', 'Garage'], circuit: ['#15181d', 'Circuit'], sprint: ['#15181d', 'Sprint'], drag: ['#15181d', 'Drag'],
+  drift: ['#15181d', 'Drift'], streetx: ['#15181d', 'Street X'], url: ['#15181d', 'URL race'], race: ['#15181d', 'Race'],
+};
+const sprites = {};
+function sprite(kind) {
+  if (sprites[kind]) return sprites[kind];
+  const dpr = Math.max(1, window.devicePixelRatio || 1), S0 = 26;
+  const c = document.createElement('canvas');
+  c.width = c.height = Math.round(S0 * dpr);
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr); g.translate(S0 / 2, S0 / 2);
+  const [bg] = PLACE_STYLE[kind] || PLACE_STYLE.race;
+  g.beginPath(); g.arc(0, 0, 11, 0, Math.PI * 2);
+  g.fillStyle = bg; g.fill();
+  g.lineWidth = 2; g.strokeStyle = '#ffffff'; g.stroke();
+  const fg = kind === 'spec' ? '#15181d' : '#ffffff';
+  g.fillStyle = fg; g.strokeStyle = fg; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  switch (kind) {
+    case 'perf': g.moveTo(1.5, -7); g.lineTo(-4, 1); g.lineTo(0, 1); g.lineTo(-1.5, 7); g.lineTo(4, -1); g.lineTo(0, -1); g.closePath(); g.fill(); break;
+    case 'body': g.moveTo(-5, 5); g.lineTo(2, -2); g.stroke(); g.beginPath(); g.arc(3.5, -3.5, 3.2, 0, Math.PI * 2); g.lineWidth = 2.2; g.stroke(); break;
+    case 'spec': for (let i = 0; i < 10; i++) { const r = i % 2 ? 3 : 7, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); break;
+    case 'graphics': g.moveTo(0, -7); g.bezierCurveTo(4, -2, 5, 1, 5, 2.5); g.arc(0, 2.5, 5, 0, Math.PI); g.bezierCurveTo(-5, 1, -4, -2, 0, -7); g.fill(); break;
+    case 'lot': g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', 0, 1); break;
+    case 'megalow': g.font = '800 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('M', 0, 1); break;
+    case 'garage': g.moveTo(-6, 0); g.lineTo(0, -6); g.lineTo(6, 0); g.lineTo(4, 0); g.lineTo(4, 6); g.lineTo(-4, 6); g.lineTo(-4, 0); g.closePath(); g.fill(); break;
+    default: {                                            // chequered flag
+      g.fillRect(-5, -7, 1.6, 14);
+      for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) if ((r + q) % 2 === 0) g.fillRect(-3.4 + q * 3, -7 + r * 3, 3, 3);
+      g.lineWidth = 1; g.strokeRect(-3.4, -7, 9, 9);
+    }
+  }
+  sprites[kind] = c;
+  return c;
+}
+function drawPlaces(toScreen, ox, size, H, span, px, py) {
+  const list = [];                                        // races first so shops sit on top
+  if (S.showRaces !== false && span < 800) for (const p of PLACES.races) list.push(p);
+  if (S.showShops !== false) for (const p of PLACES.shops) list.push(p);
+  const top = H - size, m = 8;
+  let label = null, ld = 90;
+  for (const p of list) {
+    const [sx, sy] = toScreen(p[1], p[2]);
+    if (sx < ox + m || sx > ox + size - m || sy < top + m || sy > H - m) continue;
+    const z = p.length > 4 ? 21 : 26;                    // race starts a bit smaller than shops
+    ctx.drawImage(sprite(p[0]), sx - z / 2, sy - z / 2, z, z);
+    const d = Math.hypot(p[1] - px, p[2] - py);
+    if (d < ld) { ld = d; label = [p, sx, sy]; }
+  }
+  if (label) {                                            // name of the closest place
+    const [p, sx, sy] = label;
+    const t = (PLACE_STYLE[p[0]] || PLACE_STYLE.race)[1] + (p[4] > 1 ? ` · ${p[4]} events` : '');
+    ctx.font = '700 12px system-ui, sans-serif';
+    const tw = ctx.measureText(t).width + 12;
+    const lx = Math.min(Math.max(sx - tw / 2, ox + 4), ox + size - tw - 4), ly = sy + 15;
+    ctx.fillStyle = 'rgba(16,22,30,.9)';
+    ctx.beginPath(); ctx.roundRect(lx, ly, tw, 18, 6); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.fillText(t, lx + 6, ly + 9.5);
+  }
+}
+
 function drawPin(x, y, color) {
   ctx.save();
   ctx.translate(x, y);
@@ -848,6 +918,24 @@ function drawCar(x, y, angle, color) {
   ctx.fillStyle = color + '33';
   ctx.fill();
   ctx.rotate(angle);
+  if (S.carIcon === 'dot') {
+    ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(6, -11); ctx.lineTo(-6, -11); ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.restore();
+    return;
+  }
+  if (S.carIcon === 'car') {                              // top-down car
+    ctx.beginPath(); ctx.roundRect(-8, -14, 16, 28, 6);
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    ctx.fillStyle = color; ctx.fill();
+    ctx.fillStyle = 'rgba(10,20,30,.75)';
+    ctx.beginPath(); ctx.roundRect(-6, -7, 12, 6, 2); ctx.fill();           // windscreen
+    ctx.beginPath(); ctx.roundRect(-5.5, 6, 11, 4, 2); ctx.fill();           // rear window
+    ctx.restore();
+    return;
+  }
   ctx.beginPath();
   ctx.moveTo(0, -14);
   ctx.lineTo(11, 11);

@@ -6,6 +6,7 @@ A Waze-style GPS map widget for [Need for Speed: Underground 2 on the web](https
 - your car and the GPS target
 - the district and neighbourhood you're in (for example, "City Core / El Norte")
 - your speed
+- shops, your garage and race starts, read from the game's own markers
 - a route to your GPS target (fastest or shortest), with the next turn, the time left and the distance left
 
 It also has bridges that stand out (heights are learned while you drive), a see-through bridge when you drive under one, a route drawn under bridges, a compass, night and day themes, a 3D tilt, auto-zoom by speed, and look-ahead.
@@ -50,6 +51,7 @@ The widget keeps the last 2 minutes of your drive (position, speed, route, frame
 
 - `widget/` holds the widget code (HTML, CSS, JS, manifest).
 - `tools/extract_routes.py` reads `RoutesFreeRoam.bin` road lanes.
+- `tools/extract_places.py` reads shop and race-start markers (`TrackPosMarkers*.bin`, `Paths<event>.bin`).
 - `tools/build.py` builds `roads.json` and the ZIP.
 - `data/not-roads.json` lists route pieces that aren't real roads (AI scripts, rail).
 - `data/districts.json` is the neighbourhood map (see [data/README.md](data/README.md)).
