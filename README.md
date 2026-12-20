@@ -52,7 +52,7 @@ The widget keeps the last 2 minutes of your drive (position, speed, route, frame
 - `widget/` holds the widget code (HTML, CSS, JS, manifest).
 - `tools/extract_routes.py` reads `RoutesFreeRoam.bin` road lanes.
 - `tools/extract_places.py` reads shop and race-start markers (`TrackPosMarkers*.bin`, `Paths<event>.bin`).
-- `tools/extract_lots.py` traces parking lots, plazas and short-cuts from the game's map texture (`TEXPACKS/detailed.pak`, `TRACKS/TRACKMAP4000`). Only the parts it needs are downloaded. Use `--no-lots` to skip.
+- `tools/extract_lots.py` reads the game's map texture: parking lots, plazas and short-cuts, and which roads are highways and ramps (drawn white) (`TEXPACKS/detailed.pak`, `TRACKS/TRACKMAP4000`). Only the parts it needs are downloaded. Use `--no-lots` to skip.
 - `tools/build.py` builds `roads.json` and the ZIP.
 - `data/not-roads.json` lists route pieces that aren't real roads (AI scripts, rail).
 - `data/districts.json` is the neighbourhood map (see [data/README.md](data/README.md)).

@@ -216,12 +216,56 @@ def simplify(pts, eps):
     return rdp(0, far)[:-1] + rdp(far, len(pts) - 1)[:-1]
 
 
-def extract(pak_path=None):
+def load_texture(pak_path=None):
+    """The free roam map texture: (DXT5 level-0 bytes, width, height)."""
     pak = Pak(pak_path)
     e, data = pak.levels(ENTRY)
     if e['fmt'] != b'DXT5':
         raise ValueError('unexpected texture format %r' % e['fmt'])
-    w, h = e['w'], e['h']
+    return data, e['w'], e['h']
+
+
+def lum_at(tex, u, v, _cache={}):
+    """Brightness of one texture pixel (0-255)."""
+    data, w, h = tex
+    if not (0 <= u < w and 0 <= v < h):
+        return 0
+    blk = (v // 4) * (w // 4) + u // 4
+    key = (id(data), blk)
+    pal = _cache.get(key)
+    if pal is None:
+        c0, c1, bits = struct.unpack_from('<HHI', data, blk * 16 + 8)
+        a = [(c0 >> 11 & 31) * 255 / 31, (c0 >> 5 & 63) * 255 / 63, (c0 & 31) * 255 / 31]
+        b = [(c1 >> 11 & 31) * 255 / 31, (c1 >> 5 & 63) * 255 / 63, (c1 & 31) * 255 / 31]
+        cols = [a, b, [(2 * x + y) / 3 for x, y in zip(a, b)], [(x + 2 * y) / 3 for x, y in zip(a, b)]]
+        lums = [int(round(c[0]) * 0.3 + round(c[1]) * 0.59 + round(c[2]) * 0.11) for c in cols]
+        pal = _cache[key] = (lums, bits)
+    lums, bits = pal
+    j = (v % 4) * 4 + u % 4
+    return lums[bits >> 2 * j & 3]
+
+
+def highway_pieces(raw, tex):
+    """Route pieces drawn white on the game map: highways, bridges and their ramps.
+    raw = {region: [[name, id, [x, y, wl, wr, ...]], ...]}; returns {"L4RA:12", ...}."""
+    out = set()
+    for region, recs in raw.items():
+        for i, (_, _, f) in enumerate(recs):
+            n = len(f) // 4
+            if not n:
+                continue
+            white = 0
+            for k in range(n):
+                u, v = round(AX * f[4 * k] + BX), round(BY - AY * f[4 * k + 1])
+                if max(lum_at(tex, u + dx, v + dy) for dx in range(-2, 3) for dy in range(-2, 3)) >= 185:
+                    white += 1
+            if white / n >= 0.6:
+                out.add(f'{region}:{i}')
+    return out
+
+
+def extract(pak_path=None, tex=None):
+    data, w, h = tex or load_texture(pak_path)
     m = lot_mask(data, w, h)
     m = erode(dilate(m, 2, w), 2, w)   # close DXT speckle gaps
     m = dilate(erode(m, 1, w), 1, w)   # drop thin road-edge fringes

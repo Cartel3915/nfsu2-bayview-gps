@@ -407,16 +407,12 @@ try { learned = JSON.parse(w.getKV(LEARN_KEY) || '[]'); } catch { learned = []; 
 let crumb = null, lastCrumb = null, dirty = false, lastSave = 0;
 
 // ---- Interchange highlight: the ramp you're on, from where it starts to the next split ----
-const RAMP = { pts: null, nodes: null, last: -1e9 };
-function inInterchange(x, y) {                      // several roads around you and a highway/bridge close by
-  const segs = new Set();
-  let big = false;
-  RG.near(x, y, 350, (k) => {
-    const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
-    if (d < 80) segs.add(RG.seg[k]);
-    if (d < 350 && (RG.C[k] === 3 || UP[k])) big = true;
-  });
-  return big && segs.size >= 4;
+const RAMP = { pts: null, nodes: null, last: -1e9, made: -1e9 };
+// Highways, bridges and their ramps: pieces drawn white on the game's own map (roads.hw).
+const HWN = new Uint8Array(RG.n);
+{
+  const hw = new Set(roads.hw || []);
+  for (let k = 0; k < RG.n; k++) HWN[k] = RG.C[k] === 3 || hw.has(RG.seg[k]) ? 1 : 0;
 }
 // Ways to go on from node j when travelling along (hx, hy); returns [[node, dir], ...] one per piece.
 function onward(j, dir, hx, hy) {
@@ -454,25 +450,81 @@ function walk(k, dir, len) {
   }
   return nodes;
 }
+const EX = { list: null, dist: 0, split: -1 };           // exits at the next split ahead
 function updateRamp(c, now) {
   const [x, y] = c.pos;
-  if (RAMP.pts) {                                           // keep it while you stay on it
+  if (now - RAMP.last < 250) return;
+  RAMP.last = now;
+  const keep = RAMP.pts && (() => {                       // keep the ramp while you stay on it
     let bd = Infinity;
     for (let i = 0; i < RAMP.pts.length; i += 2) bd = Math.min(bd, Math.hypot(RAMP.pts[i] - x, RAMP.pts[i + 1] - y));
-    if (bd < 18 && now - RAMP.last < 4000) return;
-  }
-  if (now - RAMP.last < 250) return;
-  RAMP.last = now; RAMP.pts = null;
-  if (Math.abs(c.speed || 0) < 2 || !inInterchange(x, y)) return;
-  const k = matchNode(x, y, c.yaw, 12, c.pos[2]);
-  if (k < 0) return;
+    return bd < 18;
+  })();
+  const k = Math.abs(c.speed || 0) < 2 ? -1 : matchNode(x, y, c.yaw, 12, c.pos[2]);
+  if (k < 0) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
   const dir = Math.cos(RG.H[k] - c.yaw) >= 0 ? 1 : -1;
-  const back = walk(k, -dir, 500), fwd = walk(k, dir, 2500);
+  // Only on highways, bridges and their ramps (several exits); not on city streets.
+  if (!HWN[k]) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
+  const fwd = walk(k, dir, 2500);
+  updateExits(fwd);
+  if (keep && now - RAMP.made < 4000) return;
+  RAMP.pts = null;
+  if (RG.C[k] === 3 && !EX.list) return;                // plain highway, no exit coming: nothing to show
+  const back = walk(k, -dir, 500);
   const nodes = back.reverse().concat(fwd.slice(1));
   if (nodes.length < 3) return;
-  RAMP.nodes = nodes;
+  RAMP.nodes = nodes; RAMP.made = now;
   RAMP.pts = new Float32Array(nodes.length * 2);
   nodes.forEach((v, i) => { RAMP.pts[i * 2] = RG.X[v]; RAMP.pts[i * 2 + 1] = RG.Y[v]; });
+}
+// Keep driving "most straight" at each split; returns the node where you'd be after len metres.
+function follow(w, len) {
+  let d = 0, nodes = w;
+  for (let hop = 0; hop < 12; hop++) {
+    for (let i = 1; i < nodes.length; i++) d += Math.hypot(RG.X[nodes[i]] - RG.X[nodes[i - 1]], RG.Y[nodes[i]] - RG.Y[nodes[i - 1]]);
+    const j = nodes[nodes.length - 1], pj = nodes[nodes.length - 2];
+    if (d >= len || pj === undefined) return j;
+    const hx = RG.X[j] - RG.X[pj], hy = RG.Y[j] - RG.Y[pj], L = Math.hypot(hx, hy) || 1;
+    const opts = onward(j, j > pj && RG.seg[j] === RG.seg[pj] ? 1 : -1, hx / L, hy / L);
+    if (!opts.length) return j;
+    let best = opts[0], bc = -2;
+    for (const [q, qd] of opts) {
+      const q2 = q + qd, dx = RG.X[q2] - RG.X[q], dy = RG.Y[q2] - RG.Y[q];
+      const c = (dx * hx + dy * hy) / ((Math.hypot(dx, dy) || 1) * L);
+      if (c > bc) { bc = c; best = [q, qd]; }
+    }
+    nodes = walk(best[0], best[1], len - d);
+  }
+  return nodes[nodes.length - 1];
+}
+
+// Where the road splits ahead: one entry per way out, sorted left to right, with the area it leads to.
+function updateExits(fwd) {
+  EX.list = null;
+  if (fwd.length < 3) return;
+  let d = 0;
+  for (let i = 1; i < fwd.length; i++) d += Math.hypot(RG.X[fwd[i]] - RG.X[fwd[i - 1]], RG.Y[fwd[i]] - RG.Y[fwd[i - 1]]);
+  if (d > 1500) return;
+  const j = fwd[fwd.length - 1], pj = fwd[fwd.length - 2];
+  const hx = RG.X[j] - RG.X[pj], hy = RG.Y[j] - RG.Y[pj], L = Math.hypot(hx, hy) || 1;
+  const h0 = Math.atan2(hy, hx);
+  const dirAt = j > pj && RG.seg[j] === RG.seg[pj] ? 1 : -1;
+  const opts = onward(j, dirAt, hx / L, hy / L);
+  if (opts.length < 2) return;
+  const list = opts.map(([q, qd]) => {
+    const w = walk(q, qd, 900);
+    let i = 0, run = 0;
+    while (i + 1 < w.length && run < 120) { run += Math.hypot(RG.X[w[i + 1]] - RG.X[w[i]], RG.Y[w[i + 1]] - RG.Y[w[i]]); i++; }
+    let a = Math.atan2(RG.Y[w[i]] - RG.Y[j], RG.X[w[i]] - RG.X[j]) - h0;
+    while (a > Math.PI) a -= 2 * Math.PI;
+    while (a < -Math.PI) a += 2 * Math.PI;
+    const e = follow(w, 2000), pl = placeAt(RG.X[e], RG.Y[e]);
+    return { a, name: pl.n || pl.d || '', nodes: new Set(w.slice(0, 6)) };
+  });
+  list.sort((p, q) => q.a - p.a);                          // most left first
+  const ahead = list.reduce((b, o) => (Math.abs(o.a) < Math.abs(b.a) ? o : b), list[0]);
+  for (const o of list) o.side = o === ahead ? 'ahead' : o.a > 0 ? 'left' : 'right';
+  EX.list = list; EX.dist = d; EX.split = j;
 }
 
 function learn(c) {
@@ -889,6 +941,7 @@ function draw(c) {
   }
   gpsDist.hidden = !showDist;
   drawTurn(c);
+  drawExits();
 
   // Compass: the red tip always points north on the map.
   compass.hidden = S.showCompass === false;
@@ -905,6 +958,7 @@ function draw(c) {
 // Next-turn banner: arrow, distance to the turn, then time and distance left.
 const compass = $('compass'), needle = $('needle');
 let lastDeg = NaN;
+const exitsEl = $('exits'), exCells = { left: $('ex_left'), ahead: $('ex_ahead'), right: $('ex_right') };
 const turnEl = $('turn'), turnIcon = $('turnIcon'), turnDist = $('turnDist'), turnText = $('turnText'), turnEta = $('turnEta');
 const tctx = turnIcon.getContext('2d');
 let lastIcon = '';
@@ -946,6 +1000,21 @@ function fmtTime(sec) {
   const m = Math.max(1, Math.round(sec / 60));
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 }
+function drawExits() {
+  const on = !!EX.list && S.exitPanel !== false;
+  exitsEl.hidden = !on;
+  if (!on) return;
+  exitsEl.classList.toggle('below', !turnEl.hidden);
+  if (turnEl.hidden) gpsDist.hidden = true;                // the panel takes the top spot
+  if (R.path && R.ps !== R.path) { R.pset = new Set(R.path); R.ps = R.path; }
+  for (const side of ['left', 'ahead', 'right']) {
+    const o = EX.list.find((e) => e.side === side), el = exCells[side];
+    el.classList.toggle('off', !o);
+    el.classList.toggle('route', !!(o && R.path && [...o.nodes].some((v) => R.pset.has(v))));
+    setText(el.lastChild, o ? o.name || (side === 'ahead' ? 'Ahead' : side === 'left' ? 'Left' : 'Right') : '');
+  }
+}
+
 function drawTurn(c) {
   const on = !!R.path && S.showTurn !== false;
   turnEl.hidden = !on;
@@ -976,8 +1045,8 @@ function drawTurn(c) {
 // ---- Places: shops, garage and race starts (icons drawn once into small sprites) ----
 const PLACE_STYLE = {
   perf: ['#1f63c4', 'Performance shop'], body: ['#1e7d40', 'Body shop'], spec: ['#f2c200', 'Car specialties'],
-  graphics: ['#c62828', 'Graphics shop'], lot: ['#0b7d8f', 'Car lot'], megalow: ['#7b3fc4', 'Megalow shop'],
-  garage: ['#44505e', 'Garage'], circuit: ['#15181d', 'Circuit'], sprint: ['#15181d', 'Sprint'], drag: ['#15181d', 'Drag'],
+  graphics: ['#c62828', 'Graphics shop'], lot: ['#0b7d8f', 'Car lot'], megalow: ['#b0337f', 'Megalow shop'],
+  garage: ['#7b3fc4', 'Garage'], circuit: ['#15181d', 'Circuit'], sprint: ['#15181d', 'Sprint'], drag: ['#15181d', 'Drag'],
   drift: ['#15181d', 'Drift'], streetx: ['#15181d', 'Street X'], url: ['#15181d', 'URL race'], race: ['#15181d', 'Race'],
 };
 const sprites = {};
@@ -996,13 +1065,39 @@ function sprite(kind) {
   g.fillStyle = fg; g.strokeStyle = fg; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
   g.beginPath();
   switch (kind) {
-    case 'perf': g.moveTo(1.5, -7); g.lineTo(-4, 1); g.lineTo(0, 1); g.lineTo(-1.5, 7); g.lineTo(4, -1); g.lineTo(0, -1); g.closePath(); g.fill(); break;
-    case 'body': g.moveTo(-5, 5); g.lineTo(2, -2); g.stroke(); g.beginPath(); g.arc(3.5, -3.5, 3.2, 0, Math.PI * 2); g.lineWidth = 2.2; g.stroke(); break;
-    case 'spec': for (let i = 0; i < 10; i++) { const r = i % 2 ? 3 : 7, a = -Math.PI / 2 + i * Math.PI / 5; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); break;
-    case 'graphics': g.moveTo(0, -7); g.bezierCurveTo(4, -2, 5, 1, 5, 2.5); g.arc(0, 2.5, 5, 0, Math.PI); g.bezierCurveTo(-5, 1, -4, -2, 0, -7); g.fill(); break;
+    case 'perf': {                                         // wrench
+      g.save(); g.rotate(-Math.PI / 4);
+      g.fillRect(-1.6, -2, 3.2, 9);
+      g.beginPath(); g.arc(0, -4.5, 4.2, 0, Math.PI * 2); g.fill();
+      g.fillStyle = bg; g.fillRect(-1.5, -9.5, 3, 5.5);
+      g.restore(); break;
+    }
+    case 'graphics': {                                     // paintbrush
+      g.save(); g.rotate(Math.PI / 4);
+      g.fillRect(-1.2, -8, 2.4, 7);                        // handle
+      g.fillRect(-2.4, -1.5, 4.8, 2.2);                    // ferrule
+      g.beginPath(); g.moveTo(-2.6, 1.2); g.lineTo(2.6, 1.2); g.quadraticCurveTo(2.4, 6, 0, 8.5);
+      g.quadraticCurveTo(-2.4, 6, -2.6, 1.2); g.fill();     // bristles
+      g.restore(); break;
+    }
+    case 'spec': {                                         // light bulb
+      g.beginPath(); g.arc(0, -2, 5, Math.PI * 0.8, Math.PI * 2.2); g.lineTo(2, 3.5); g.lineTo(-2, 3.5); g.closePath(); g.fill();
+      g.fillRect(-2.2, 4.5, 4.4, 1.4); g.fillRect(-1.6, 6.6, 3.2, 1.3); break;
+    }
+    case 'body': {                                         // car (filled, side view)
+      g.beginPath(); g.moveTo(-7.5, 3); g.lineTo(-7.5, 0); g.lineTo(-5, -0.5); g.lineTo(-2.5, -4); g.lineTo(3, -4);
+      g.lineTo(5.5, -0.5); g.lineTo(7.5, 0.5); g.lineTo(7.5, 3); g.closePath(); g.fill();
+      g.fillStyle = bg; g.beginPath(); g.arc(-4, 3.2, 2.6, 0, Math.PI * 2); g.arc(4, 3.2, 2.6, 0, Math.PI * 2); g.fill();
+      g.fillStyle = fg; g.beginPath(); g.arc(-4, 3.2, 1.7, 0, Math.PI * 2); g.arc(4, 3.2, 1.7, 0, Math.PI * 2); g.fill();
+      break;
+    }
+    case 'garage': {                                       // house
+      g.beginPath(); g.moveTo(-7, -0.5); g.lineTo(0, -7); g.lineTo(7, -0.5); g.lineTo(5, -0.5); g.lineTo(5, 6.5);
+      g.lineTo(-5, 6.5); g.lineTo(-5, -0.5); g.closePath(); g.fill();
+      g.fillStyle = bg; g.fillRect(-1.8, 2, 3.6, 4.5); break;
+    }
     case 'lot': g.font = '800 14px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', 0, 1); break;
     case 'megalow': g.font = '800 13px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('M', 0, 1); break;
-    case 'garage': g.moveTo(-6, 0); g.lineTo(0, -6); g.lineTo(6, 0); g.lineTo(4, 0); g.lineTo(4, 6); g.lineTo(-4, 6); g.lineTo(-4, 0); g.closePath(); g.fill(); break;
     default: {                                            // chequered flag
       g.fillRect(-5, -7, 1.6, 14);
       for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) if ((r + q) % 2 === 0) g.fillRect(-3.4 + q * 3, -7 + r * 3, 3, 3);
@@ -1017,24 +1112,34 @@ function drawPlaces(toScreen, ox, size, H, span, px, py) {
   if (S.showRaces !== false && span < 800) for (const p of PLACES.races) list.push(p);
   if (S.showShops !== false) for (const p of PLACES.shops) list.push(p);
   const top = H - size, m = 8;
-  let label = null, ld = 90;
+  const shown = [];
   for (const p of list) {
     const [sx, sy] = toScreen(p[1], p[2]);
     if (sx < ox + m || sx > ox + size - m || sy < top + m || sy > H - m) continue;
     const z = p.length > 4 ? 21 : 26;                    // race starts a bit smaller than shops
     ctx.drawImage(sprite(p[0]), sx - z / 2, sy - z / 2, z, z);
-    const d = Math.hypot(p[1] - px, p[2] - py);
-    if (d < ld) { ld = d; label = [p, sx, sy]; }
+    shown.push([Math.hypot(p[1] - px, p[2] - py), p, sx, sy, z]);
   }
-  if (label) {                                            // name of the closest place
-    const [p, sx, sy] = label;
-    const t = (PLACE_STYLE[p[0]] || PLACE_STYLE.race)[1] + (p[4] > 1 ? ` · ${p[4]} events` : '');
-    ctx.font = '700 12px system-ui, sans-serif';
-    const tw = ctx.measureText(t).width + 12;
-    const lx = Math.min(Math.max(sx - tw / 2, ox + 4), ox + size - tw - 4), ly = sy + 15;
-    ctx.fillStyle = 'rgba(16,22,30,.9)';
-    ctx.beginPath(); ctx.roundRect(lx, ly, tw, 18, 6); ctx.fill();
-    ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.fillText(t, lx + 6, ly + 9.5);
+  if (S.placeLabels === false) return;
+  // Labels: closest places first, skipped where they would cover another label or icon.
+  shown.sort((a, b) => a[0] - b[0]);
+  const boxes = shown.map(([, , sx, sy, z]) => [sx - z / 2, sy - z / 2, sx + z / 2, sy + z / 2]);
+  const hit = (r) => boxes.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+  ctx.font = '700 11px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  let n = 0;
+  for (const [, p, sx, sy, z] of shown) {
+    if (n >= 8) break;
+    const t = (PLACE_STYLE[p[0]] || PLACE_STYLE.race)[1] + (p[4] > 1 ? ` · ${p[4]}` : '');
+    const tw = ctx.measureText(t).width + 10;
+    let lx = Math.min(Math.max(sx - tw / 2, ox + 4), ox + size - tw - 4), ly = sy + z / 2 + 1;
+    let r = [lx, ly, lx + tw, ly + 16];
+    if (hit(r)) { ly = sy - z / 2 - 17; r = [lx, ly, lx + tw, ly + 16]; }   // try above
+    if (hit(r) || ly < top + 2 || ly + 16 > H - 2) continue;
+    boxes.push(r); n++;
+    ctx.fillStyle = 'rgba(16,22,30,.88)';
+    ctx.beginPath(); ctx.roundRect(lx, ly, tw, 16, 5); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.fillText(t, lx + 5, ly + 8.5);
   }
 }
 

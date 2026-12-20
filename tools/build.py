@@ -75,19 +75,21 @@ def smooth(P):
     return out
 
 
-def build_roads(raw):
+def build_roads(raw, hw_keys=()):
     drop = set(json.load(open(os.path.join(ROOT, 'data', 'not-roads.json')))['drop'])
-    segs = []
+    segs, keys = [], {}
     for region, recs in raw.items():
         for i, (_, _, f) in enumerate(recs):
             P = [f[k:k + 4] for k in range(0, len(f), 4)]
             if len(P) >= 2 and f'{region}:{i}' not in drop:
                 segs.append((region, P))
+                keys[id(P)] = f'{region}:{i}'
     keep = main_component(segs)
     out = [[road_class(r, P)] + [v for p in smooth(P) for v in p] for r, P in keep]
+    hw = [j for j, (r, P) in enumerate(keep) if keys[id(P)] in hw_keys]
     print(f'roads: {len(keep)} pieces kept, {len(segs) - len(keep)} not connected', file=sys.stderr)
     return {'v': 2, 'fmt': '[class, then x,y,wLeft,wRight per point]; class 0 minor 1 local 2 main 3 highway',
-            'segs': out}
+            'segs': out, 'hw': hw}
 
 
 def build_places(places, roads):
@@ -125,22 +127,28 @@ def main():
     ap.add_argument('--places', help='use an already extracted places.json')
     ap.add_argument('--lots', help='use an already extracted lots.json')
     ap.add_argument('--pak', help='local TEXPACKS/detailed.pak (map texture for parking lots and plazas)')
-    ap.add_argument('--no-lots', action='store_true', help='skip parking lots and plazas')
+    ap.add_argument('--no-lots', action='store_true', help='skip the map texture (parking lots, ramps)')
+    ap.add_argument('--hw', help='use an already made list of highway/ramp piece keys (JSON)')
     ap.add_argument('-o', '--out', default=os.path.join(ROOT, 'dist', 'bayview-gps-widget.zip'))
     a = ap.parse_args()
     if a.raw:
         raw = json.load(open(a.raw))
     else:
         raw = {r: extract_routes.parse(extract_routes.load(r, a.game)) for r in extract_routes.REGIONS}
-    road_data = build_roads(raw)
+    tex = None
+    if not a.no_lots and not (a.lots and a.hw):
+        try:
+            tex = extract_lots.load_texture(a.pak)
+        except Exception as e:  # the map still works without it
+            print(f'map texture: skipped ({e})', file=sys.stderr)
+    hw = set(json.load(open(a.hw))) if a.hw else extract_lots.highway_pieces(raw, tex) if tex else set()
+    road_data = build_roads(raw, hw)
+    print(f"ramps: {len(road_data['hw'])} highway and ramp pieces", file=sys.stderr)
     if a.lots:
         road_data['lots'] = json.load(open(a.lots))['lots']
-    elif not a.no_lots:
-        try:
-            road_data['lots'] = extract_lots.extract(a.pak)['lots']
-            print(f"lots: {len(road_data['lots'])} parking lots and plazas", file=sys.stderr)
-        except Exception as e:  # the map still works without them
-            print(f'lots: skipped ({e})', file=sys.stderr)
+    elif tex:
+        road_data['lots'] = extract_lots.extract(tex=tex)['lots']
+        print(f"lots: {len(road_data['lots'])} parking lots and plazas", file=sys.stderr)
     roads = json.dumps(road_data, separators=(',', ':'))
     if a.places:
         pl = json.load(open(a.places))

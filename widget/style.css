@@ -25,6 +25,19 @@ html, body { margin: 0; background: transparent; pointer-events: none; }
 #turnEta { font: 600 12px/1.25 system-ui, sans-serif; color: #dbe8ff; font-variant-numeric: tabular-nums; }
 #frame.circle #turn { left: 18%; right: 18%; top: 6%; }
 
+#exits { position: absolute; top: 8px; left: 8px; right: 54px; display: flex; gap: 4px; padding: 4px; border-radius: 12px;
+  background: var(--pill); color: var(--fg); box-shadow: 0 3px 10px rgba(0, 0, 0, .45); }
+#exits[hidden] { display: none; }
+#exits.below { top: 72px; }
+#frame.circle #exits { left: 18%; right: 18%; top: 6%; }
+#frame.circle #exits.below { top: 26%; }
+.ex { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 3px 2px; border-radius: 8px; }
+.ex svg { width: 18px; height: 18px; }
+.ex span { font: 700 11px/1.2 system-ui, sans-serif; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ex.off { visibility: hidden; }
+.ex.route { background: #3fe0ff; color: #08222a; }
+#wrap.day .ex.route { background: #0098c8; color: #ffffff; }
+
 #compass { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; border-radius: 50%; background: var(--pill);
   box-shadow: 0 2px 8px rgba(0, 0, 0, .45), 0 0 0 1.5px rgba(255, 255, 255, .25); }
 #compass[hidden] { display: none; }

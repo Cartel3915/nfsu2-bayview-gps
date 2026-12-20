@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -267,6 +267,13 @@
       "group": "Navigation"
     },
     {
+      "key": "exitPanel",
+      "label": "Show exits ahead on highways",
+      "type": "bool",
+      "default": true,
+      "group": "Navigation"
+    },
+    {
       "key": "showShops",
       "label": "Show shops and garage",
       "type": "bool",
@@ -276,6 +283,13 @@
     {
       "key": "showRaces",
       "label": "Show race starts (when zoomed in)",
+      "type": "bool",
+      "default": true,
+      "group": "Places"
+    },
+    {
+      "key": "placeLabels",
+      "label": "Show names under icons",
       "type": "bool",
       "default": true,
       "group": "Places"
