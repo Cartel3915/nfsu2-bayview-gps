@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -272,6 +272,46 @@
       "type": "bool",
       "default": true,
       "group": "Navigation"
+    },
+    {
+      "key": "exitWhere",
+      "label": "Exits panel position",
+      "type": "select",
+      "options": [
+        {
+          "value": "map",
+          "label": "On the map"
+        },
+        {
+          "value": "top",
+          "label": "Top of the screen"
+        },
+        {
+          "value": "both",
+          "label": "Both"
+        }
+      ],
+      "default": "map",
+      "group": "Navigation",
+      "showIf": {
+        "key": "exitPanel",
+        "eq": true
+      }
+    },
+    {
+      "key": "exitOpacity",
+      "label": "Top exits panel opacity",
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 85,
+      "unit": "%",
+      "group": "Navigation",
+      "showIf": {
+        "key": "exitPanel",
+        "eq": true
+      }
     },
     {
       "key": "showShops",

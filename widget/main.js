@@ -959,6 +959,7 @@ function draw(c) {
 const compass = $('compass'), needle = $('needle');
 let lastDeg = NaN;
 const exitsEl = $('exits'), exCells = { left: $('ex_left'), ahead: $('ex_ahead'), right: $('ex_right') };
+const exitsTop = $('exitsTop'), exTop = { left: $('exT_left'), ahead: $('exT_ahead'), right: $('exT_right') };
 const turnEl = $('turn'), turnIcon = $('turnIcon'), turnDist = $('turnDist'), turnText = $('turnText'), turnEta = $('turnEta');
 const tctx = turnIcon.getContext('2d');
 let lastIcon = '';
@@ -1001,17 +1002,26 @@ function fmtTime(sec) {
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 }
 function drawExits() {
-  const on = !!EX.list && S.exitPanel !== false;
-  exitsEl.hidden = !on;
+  const on = !!EX.list && S.exitPanel !== false, where = S.exitWhere || 'map';
+  const onMap = on && where !== 'top', onTop = on && where !== 'map';
+  exitsEl.hidden = !onMap;
+  exitsTop.hidden = !onTop;
   if (!on) return;
-  exitsEl.classList.toggle('below', !turnEl.hidden);
-  if (turnEl.hidden) gpsDist.hidden = true;                // the panel takes the top spot
+  if (onMap) {
+    exitsEl.classList.toggle('below', !turnEl.hidden);
+    if (turnEl.hidden) gpsDist.hidden = true;              // the panel takes the top spot
+  }
+  if (onTop) exitsTop.style.opacity = String(Math.max(0, Math.min(100, S.exitOpacity ?? 85)) / 100);
   if (R.path && R.ps !== R.path) { R.pset = new Set(R.path); R.ps = R.path; }
   for (const side of ['left', 'ahead', 'right']) {
-    const o = EX.list.find((e) => e.side === side), el = exCells[side];
-    el.classList.toggle('off', !o);
-    el.classList.toggle('route', !!(o && R.path && [...o.nodes].some((v) => R.pset.has(v))));
-    setText(el.lastChild, o ? o.name || (side === 'ahead' ? 'Ahead' : side === 'left' ? 'Left' : 'Right') : '');
+    const o = EX.list.find((e) => e.side === side);
+    const route = !!(o && R.path && [...o.nodes].some((v) => R.pset.has(v)));
+    const t = o ? o.name || (side === 'ahead' ? 'Ahead' : side === 'left' ? 'Left' : 'Right') : '';
+    for (const el of [exCells[side], exTop[side]]) {
+      el.classList.toggle('off', !o);
+      el.classList.toggle('route', route);
+      setText(el.lastChild, t);
+    }
   }
 }
 
@@ -1281,6 +1291,7 @@ w.on('car', (c) => {
   const show = !userHidden && c.car && c.state.world && !c.state.menu &&
     (c.map === 'bayview' || c.map === '');
   wrap.hidden = !show;
+  if (!show) exitsTop.hidden = true;
   if (!show) return;
   learn(c);
   saveLearned(performance.now());
