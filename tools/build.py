@@ -15,6 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import extract_routes  # noqa: E402
 import extract_places  # noqa: E402
+import extract_lots  # noqa: E402
 
 SNAP = 6.0     # metres: road ends closer than this are connected
 STEP = 8.0     # metres: max spacing after smoothing
@@ -122,6 +123,9 @@ def main():
     ap.add_argument('--game', help='your NFSU2 folder (contains TRACKS). Default: download from nfsu2.xyz')
     ap.add_argument('--raw', help='use an already extracted raw.json')
     ap.add_argument('--places', help='use an already extracted places.json')
+    ap.add_argument('--lots', help='use an already extracted lots.json')
+    ap.add_argument('--pak', help='local TEXPACKS/detailed.pak (map texture for parking lots and plazas)')
+    ap.add_argument('--no-lots', action='store_true', help='skip parking lots and plazas')
     ap.add_argument('-o', '--out', default=os.path.join(ROOT, 'dist', 'bayview-gps-widget.zip'))
     a = ap.parse_args()
     if a.raw:
@@ -129,6 +133,14 @@ def main():
     else:
         raw = {r: extract_routes.parse(extract_routes.load(r, a.game)) for r in extract_routes.REGIONS}
     road_data = build_roads(raw)
+    if a.lots:
+        road_data['lots'] = json.load(open(a.lots))['lots']
+    elif not a.no_lots:
+        try:
+            road_data['lots'] = extract_lots.extract(a.pak)['lots']
+            print(f"lots: {len(road_data['lots'])} parking lots and plazas", file=sys.stderr)
+        except Exception as e:  # the map still works without them
+            print(f'lots: skipped ({e})', file=sys.stderr)
     roads = json.dumps(road_data, separators=(',', ':'))
     if a.places:
         pl = json.load(open(a.places))

@@ -49,8 +49,30 @@ function runPts(P, k0, k1) {
   return o;
 }
 
+// Parking lots, plazas and short-cuts traced from the game's own map texture.
+// Rings in metres, filled even-odd. Drawn under the roads; not used for routing.
+const lots = (roads.lots || []).map((f) => {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < f.length; i += 2) {
+    x0 = Math.min(x0, f[i]); x1 = Math.max(x1, f[i]); y0 = Math.min(y0, f[i + 1]); y1 = Math.max(y1, f[i + 1]);
+  }
+  return { f, box: [x0, y0, x1, y1] };
+});
+function inLot(x, y) {
+  for (const l of lots) {
+    const b = l.box, f = l.f;
+    if (x < b[0] - 4 || x > b[2] + 4 || y < b[1] - 4 || y > b[3] + 4) continue;
+    let inside = false;
+    for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2)
+      if ((f[i + 1] > y) !== (f[j + 1] > y) && x < f[j] + (y - f[j + 1]) * (f[i] - f[j]) / (f[i + 1] - f[j + 1])) inside = !inside;
+    if (inside) return true;
+  }
+  return false;
+}
+
 // Distance (m) from a point to the nearest known road edge (approx.).
 function offRoad(x, y) {
+  if (lots.length && inLot(x, y)) return 0;
   const gx = Math.floor(x / 50), gy = Math.floor(y / 50);
   let best = Infinity;
   for (let dx = -1; dx <= 1; dx++)
@@ -419,9 +441,9 @@ function surveySave(now) {
 
 // ---- Themes (Waze-like) --------------------------------------------------
 const THEMES = {
-  night: { bg: '#1f2833', casing: '#0d1218', roads: ['#3b4858', '#71839a', '#d3dce6', '#f6b93b'],
+  night: { bg: '#1f2833', lot: '#334052', casing: '#0d1218', roads: ['#3b4858', '#71839a', '#d3dce6', '#f6b93b'],
     hwCasing: '#6b4300', route: '#4fb3ff', routeCasing: '#0b3d91', shadow: 'rgba(0,0,0,.65)', pin: '#ff5d73' },
-  day: { bg: '#e9edf1', casing: '#9aa7b5', roads: ['#d5dce3', '#ffffff', '#fff2a6', '#ffb02e'],
+  day: { bg: '#e9edf1', lot: '#d8dee5', casing: '#9aa7b5', roads: ['#d5dce3', '#ffffff', '#fff2a6', '#ffb02e'],
     hwCasing: '#b87400', route: '#1a73e8', routeCasing: '#0b3d91', shadow: 'rgba(0,0,0,.30)', pin: '#e8384f' },
 };
 
@@ -470,6 +492,18 @@ function buildTile(p, tx, ty, T) {
   };
   const px1 = 1 / Math.max(p, 0.6);
   g.lineJoin = 'round'; g.lineCap = 'round';
+  // Parking lots and plazas: flat areas under everything else.
+  const lotList = lots.filter((l) => l.box[2] > x0 - m && l.box[0] < x0 + tw + m && l.box[3] > y0 - m && l.box[1] < y0 + tw + m);
+  if (lotList.length) {
+    g.beginPath();
+    for (const { f } of lotList) {
+      g.moveTo(f[0], f[1]);
+      for (let i = 2; i < f.length; i += 2) g.lineTo(f[i], f[i + 1]);
+      g.closePath();
+    }
+    g.fillStyle = T.lot; g.fill('evenodd');
+    g.strokeStyle = T.lot; g.lineWidth = 3; g.stroke();
+  }
   // Ground level: casings first, then fills (covers inner lane outlines).
   g.strokeStyle = T.casing; g.lineWidth = 2.4 * px1;
   for (const k of [0, 1, 2, 3]) if (ground[k].length) { path(ground[k]); g.stroke(); }

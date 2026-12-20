@@ -52,6 +52,7 @@ The widget keeps the last 2 minutes of your drive (position, speed, route, frame
 - `widget/` holds the widget code (HTML, CSS, JS, manifest).
 - `tools/extract_routes.py` reads `RoutesFreeRoam.bin` road lanes.
 - `tools/extract_places.py` reads shop and race-start markers (`TrackPosMarkers*.bin`, `Paths<event>.bin`).
+- `tools/extract_lots.py` traces parking lots, plazas and short-cuts from the game's map texture (`TEXPACKS/detailed.pak`, `TRACKS/TRACKMAP4000`). Only the parts it needs are downloaded. Use `--no-lots` to skip.
 - `tools/build.py` builds `roads.json` and the ZIP.
 - `data/not-roads.json` lists route pieces that aren't real roads (AI scripts, rail).
 - `data/districts.json` is the neighbourhood map (see [data/README.md](data/README.md)).
@@ -60,6 +61,7 @@ The widget keeps the last 2 minutes of your drive (position, speed, route, frame
 ## Credits
 
 - The route file format comes from [OpenUG2](https://github.com/whoismept/OpenUG2) (MIT).
+- The texture pack format comes from nfsu2-web `tools/texpacks.py`. The detailed map texture is JeansBig's "Detailed Map" mod; it is read at build time and never stored here.
 - The web game is [nfsu2-web](https://github.com/roman01la/nfsu2-web) (MIT).
 - The area borders were traced from the [Bayview map on the NFS Wiki](https://nfs.fandom.com/wiki/Map:Bayview) (CC BY-SA).
 
