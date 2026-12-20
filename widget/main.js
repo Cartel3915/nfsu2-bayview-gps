@@ -160,9 +160,25 @@ function nearestNode(x, y, r = 60) {
 
 // Two road points on different levels (learned heights, or a parallel link between bridge and ground).
 // pen > 0 = a lane-change link; those never join a bridge and the road below it.
+// A plain street (not white on the game map) never joins a highway-level lane directly: only ramps do.
 function otherLevel(u, v, pen = 0) {
   if (!isNaN(Z[u]) && !isNaN(Z[v])) return Math.abs(Z[u] - Z[v]) > 4.5;
-  return pen > 0 && UP[u] !== UP[v];
+  if (pen > 0) return UP[u] !== UP[v];
+  if (RG.seg[u] === RG.seg[v]) return false;
+  if (Math.abs(Math.cos(RG.H[u] - RG.H[v])) > 0.85) return false;    // road carries straight on: same level
+  if ((HI[u] && !HWN[v]) || (HI[v] && !HWN[u])) return true;          // street crossing under a highway lane
+  return HWN[u] !== HWN[v] && (STACK[u] || STACK[v]);   // street meets a white piece right under a highway
+}
+// Road points with a highway-level lane of another piece within 12 m (stacked spots).
+let STACK = null;
+function initStack() {
+  STACK = new Uint8Array(RG.n);
+  for (let k = 0; k < RG.n; k++) {
+    if (HI[k]) continue;
+    RG.near(RG.X[k], RG.Y[k], 12, (j) => {
+      if (!STACK[k] && HI[j] && RG.seg[j] !== RG.seg[k] && Math.hypot(RG.X[j] - RG.X[k], RG.Y[j] - RG.Y[k]) < 12) STACK[k] = 1;
+    });
+  }
 }
 
 // Start of a route: a road point near the car, going your way, on your level.
@@ -173,7 +189,7 @@ function startNode(c) {
     const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
     if (d > 40) return;
     let sc = d;
-    if (moving && Math.abs(Math.cos(RG.H[k] - c.yaw)) < 0.7) sc += 30;
+    if (Math.abs(Math.cos(RG.H[k] - c.yaw)) < 0.7) sc += moving ? 30 : 15;   // parked cars still face their way
     if (!isNaN(Z[k]) && z !== undefined) { if (Math.abs(Z[k] - z) > 4) sc += 200; }
     else if (E.node >= 0 && UP[k] !== E.up) sc += 60;
     if (sc < bs) { bs = sc; best = k; }
@@ -263,6 +279,23 @@ const HI = (() => {
   };
   pass(12, 0.95, 0.9);                            // lanes right beside a highway
   for (let i = 0; i < 3 && pass(25, 0.8, 0.85); i++);   // then the lanes and links next to those
+  // Short white links with both ends on highway-level road (U-turns, lane links) are up there too.
+  const first = new Map(), last = new Map();
+  for (let k = 0; k < RG.n; k++) { if (!first.has(RG.seg[k])) first.set(RG.seg[k], k); last.set(RG.seg[k], k); }
+  const endUp = (e) => {
+    let yes = false;
+    RG.near(RG.X[e], RG.Y[e], 9, (j) => {
+      if (!yes && hi[j] && RG.seg[j] !== RG.seg[e] && Math.hypot(RG.X[j] - RG.X[e], RG.Y[j] - RG.Y[e]) < 9) yes = true;
+    });
+    return yes;
+  };
+  for (const [s, a] of first) {
+    const b = last.get(s);
+    if (hi[a] || !hw.has(s)) continue;
+    let len = 0;
+    for (let k = a; k < b; k++) len += Math.hypot(RG.X[k + 1] - RG.X[k], RG.Y[k + 1] - RG.Y[k]);
+    if (len < 150 && endUp(a) && endUp(b)) for (let k = a; k <= b; k++) hi[k] = 1;
+  }
   return hi;
 })();
 for (let k = 0; k < RG.n; k++) UP[k] = HI[k];
@@ -454,6 +487,7 @@ const HWN = new Uint8Array(RG.n);
   const hw = new Set(roads.hw || []);
   for (let k = 0; k < RG.n; k++) HWN[k] = RG.C[k] === 3 || hw.has(RG.seg[k]) ? 1 : 0;
 }
+initStack();
 // Ways to go on from node j when travelling along (hx, hy); returns [[node, dir], ...] one per piece.
 function onward(j, dir, hx, hy) {
   const out = [], { X, Y, seg, adj } = RG;
