@@ -382,6 +382,7 @@ function saveLearned(now) {
   w.setKV(LEARN_KEY, JSON.stringify(learned.slice(-3000)));
 }
 w.on('action', (k) => {
+  if (k === 'exportDebug') dbgExport();
   if (k === 'forgetLearned') { learned = []; w.setKV(LEARN_KEY, null); tiles.clear(); }
   if (k === 'forgetHeights') { Z.fill(NaN); for (let i = 0; i < RG.n; i++) UP[i] = RG.C[i] === 3 ? 1 : 0; for (const P of polys) setRuns(P); w.setKV(ELEV_KEY, null); tiles.clear(); }
   if (k === 'clearSurvey') { survey = []; w.setKV(SURVEY_KEY, null); }
@@ -527,6 +528,7 @@ w.on('hotkey', (id) => {
   if (id === 'zoomIn') zoomMul = Math.max(0.25, zoomMul / 1.4);
   if (id === 'zoomOut') zoomMul = Math.min(4, zoomMul * 1.4);
   if (id === 'toggle') userHidden = !userHidden;
+  if (id === 'bugMark') dbgMark(lastCar);
   if (id === 'northUp') northUp = !northUp;
   if (id === 'areaNext') surveyIdx = (surveyArea() + 1) % AREAS.length;
   if (id === 'areaPrev') surveyIdx = (surveyArea() + AREAS.length - 1) % AREAS.length;
@@ -878,7 +880,8 @@ function drawBar(c) {
   setText(spdUnit, mph ? 'mph' : 'km/h');
 
   let t = '';
-  if (S.survey) t = `Recording: ${AREAS[surveyArea()]} · ${survey.length / 3} pts`;
+  if (performance.now() - DBG.flash < 2500) t = `Bug marked (${DBG.marks.length}/5). Save it in widget settings.`;
+  if (S.survey) t += `Recording: ${AREAS[surveyArea()]} · ${survey.length / 3} pts`;
   if (S.showCoords) {
     if (t) t += '  ·  ';
     const deg = Math.round(((c.yaw * 180 / Math.PI) % 360 + 360) % 360);
@@ -888,6 +891,51 @@ function drawBar(c) {
   setText(info, t);
 }
 
+// ---- Debug recording: last 2 minutes of drive data + marks, saved as a bug report ----
+const VERSION = (() => { try { return JSON.parse(w.assetText('widget.json')).version; } catch { return '?'; } })();
+const DBG = { rows: [], marks: [], errors: [], last: 0, t0: performance.now(), frameMs: 0, flash: 0 };
+const DBG_COLS = ['t_ms', 'x', 'y', 'z', 'yaw', 'speed', 'flags', 'gpsX', 'gpsY', 'routeLeft_m', 'frame_ms', 'roadNode', 'onBridge'];
+// flags: 1 roam, 2 airborne, 4 gps on, 8 route found, 16 under a bridge, 32 north up
+function dbgError(msg) {
+  DBG.errors.push({ t: Math.round(performance.now() - DBG.t0), msg: String(msg).slice(0, 500) });
+  if (DBG.errors.length > 30) DBG.errors.shift();
+}
+window.addEventListener('error', (e) => dbgError(`${e.message} @${e.lineno}:${e.colno}`));
+window.addEventListener('unhandledrejection', (e) => dbgError(e.reason));
+function dbgStep(c, now) {
+  if (S.debugRec === false || now - DBG.last < 100) return;      // 10 samples a second
+  DBG.last = now;
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const flags = (c.state.roam ? 1 : 0) | (c.airborne ? 2 : 0) | (c.gps && c.gps.on ? 4 : 0) | (R.path ? 8 : 0) |
+    (tileMode === 'u' ? 16 : 0) | (northUp ? 32 : 0);
+  DBG.rows.push([Math.round(now - DBG.t0), r1(c.pos[0]), r1(c.pos[1]), r1(c.pos[2] || 0), Math.round(c.yaw * 1000) / 1000,
+    r1(c.speed || 0), flags, c.gps && c.gps.on ? r1(c.gps.pos[0]) : null, c.gps && c.gps.on ? r1(c.gps.pos[1]) : null,
+    R.path ? Math.round(R.cum[R.cum.length - 1] - R.cum[R.at]) : null, Math.round(DBG.frameMs * 100) / 100, E.node, E.up]);
+  while (DBG.rows.length && DBG.rows[DBG.rows.length - 1][0] - DBG.rows[0][0] > 120000) DBG.rows.shift();
+}
+function dbgMark(c) {
+  let shot = null;
+  try { shot = cv.toDataURL('image/png'); } catch { /* canvas not readable */ }
+  DBG.marks.push({ t: Math.round(performance.now() - DBG.t0), pos: c ? c.pos.map((v) => Math.round(v * 10) / 10) : null, screenshot: shot });
+  if (DBG.marks.length > 5) DBG.marks.shift();
+  DBG.flash = performance.now();
+}
+function dbgExport() {
+  const d = new Date(), pad = (n) => String(n).padStart(2, '0');
+  const name = `bayview-gps-debug-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
+  let heights = 0;
+  for (let k = 0; k < RG.n; k++) if (!isNaN(Z[k])) heights++;
+  const report = {
+    v: 1, widget: 'hc88.bayview-gps', version: VERSION, saved: d.toISOString(),
+    env: { userAgent: navigator.userAgent, dpr: window.devicePixelRatio, screen: [screen.width, screen.height] },
+    settings: S, data: { roadPieces: roads.segs.length, learnedRoads: learned.length, learnedHeights: heights },
+    route: R.path ? { mode: R.mode, target: R.target, nodes: R.path.length, at: R.at, turns: R.turns.length } : null,
+    columns: DBG_COLS, rows: DBG.rows, marks: DBG.marks, errors: DBG.errors,
+  };
+  w.exportFile('Bug report', name, 'application/json', JSON.stringify(report));
+}
+
+let lastCar = null;
 w.on('car', (c) => {
   const show = !userHidden && c.car && c.state.world && !c.state.menu &&
     (c.map === 'bayview' || c.map === '');
@@ -897,9 +945,15 @@ w.on('car', (c) => {
   saveLearned(performance.now());
   surveyStep(c);
   surveySave(performance.now());
-  learnHeight(c, performance.now());
-  saveHeights(performance.now());
-  updateRoute(c, performance.now());
-  draw(c);
-  drawBar(c);
+  lastCar = c;
+  const t0 = performance.now();
+  try {
+    learnHeight(c, t0);
+    saveHeights(t0);
+    updateRoute(c, t0);
+    draw(c);
+    drawBar(c);
+  } catch (e) { dbgError(e && e.stack ? e.stack : e); }
+  DBG.frameMs = performance.now() - t0;
+  dbgStep(c, t0);
 });

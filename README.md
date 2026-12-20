@@ -35,7 +35,16 @@ The game's road data belongs to EA, so it isn't included here. You build the wid
 | Alt+Z / Alt+Shift+Z | Zoom in / out |
 | Alt+M | Show or hide the map |
 | Alt+C | Switch heading up / north up |
+| Alt+B | Mark a bug here (saves a screenshot) |
 | Alt+N / Alt+Shift+N | Next / previous area (area survey) |
+
+## Report a bug
+
+The widget keeps the last 2 minutes of your drive (position, speed, route, frame time), and nothing leaves your computer unless you save it.
+
+1. When something looks wrong, press **Alt+B**.
+2. In the widget settings, open **Bug reports** and click **Save report**.
+3. [Open an issue](../../issues/new?template=bug_report.md) and attach the file.
 
 ## Repository layout
 

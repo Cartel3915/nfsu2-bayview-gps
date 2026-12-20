@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "author": "HC88",
   "games": [
     "ug2"
@@ -346,11 +346,25 @@
       "group": "Area survey"
     },
     {
+      "key": "debugRec",
+      "label": "Keep the last 2 minutes for bug reports",
+      "type": "bool",
+      "default": true,
+      "group": "Bug reports"
+    },
+    {
+      "key": "exportDebug",
+      "label": "Save a bug report file (attach it to a GitHub issue)",
+      "type": "button",
+      "buttonLabel": "Save report",
+      "group": "Bug reports"
+    },
+    {
       "key": "showCoords",
       "label": "Show coordinates (for testing)",
       "type": "bool",
       "default": false,
-      "group": "Testing"
+      "group": "Bug reports"
     }
   ],
   "hotkeys": [
@@ -373,6 +387,11 @@
       "id": "northUp",
       "label": "Switch heading up / north up",
       "default": "Alt+C"
+    },
+    {
+      "id": "bugMark",
+      "label": "Mark a bug here (adds a screenshot)",
+      "default": "Alt+B"
     },
     {
       "id": "areaNext",
