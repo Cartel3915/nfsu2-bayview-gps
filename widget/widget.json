@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "hc88.bayview-gps",
   "name": "Bayview GPS Map",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "author": "HC88",
   "games": [
     "ug2"
@@ -466,7 +466,7 @@
       "key": "showCoords",
       "label": "Show coordinates (for testing)",
       "type": "bool",
-      "default": false,
+      "default": true,
       "group": "Bug reports"
     }
   ],

@@ -251,12 +251,24 @@ function setRuns(P) {
 }
 for (const P of polys) setRuns(P);
 
-function matchNode(x, y, yaw, r = 7, z) {          // nearest road point that runs along the car (on your level)
-  let best = -1, bd = r;
+// Are you up on a bridge? 1 yes, 0 no, -1 unknown (from learned ground heights around you).
+function carUp(x, y, z) {
+  let lo = Infinity;
+  RG.near(x, y, 120, (k) => { if (!UP[k] && Z[k] < lo) lo = Z[k]; });
+  return lo === Infinity ? -1 : z > lo + 5 ? 1 : 0;
+}
+// Nearest road point that runs along the car, on your level. Roads whose height isn't learned yet
+// are judged by bridge / ground; with no heights at all, the ground road wins a close call.
+function matchNode(x, y, yaw, r = 7, z) {
+  let best = -1, bs = Infinity;
+  const up = z === undefined ? -2 : carUp(x, y, z);
   RG.near(x, y, r, (k) => {
     if (z !== undefined && !isNaN(Z[k]) && Math.abs(Z[k] - z) > 4) return;
     const d = Math.hypot(RG.X[k] - x, RG.Y[k] - y);
-    if (d < bd && Math.abs(Math.cos(RG.H[k] - yaw)) > 0.8) { bd = d; best = k; }
+    if (d > r || Math.abs(Math.cos(RG.H[k] - yaw)) <= 0.8) return;
+    let sc = d;
+    if (isNaN(Z[k]) && up > -2) sc += up === -1 ? (UP[k] ? 6 : 0) : (UP[k] !== up ? 8 : 0);
+    if (sc < bs) { bs = sc; best = k; }
   });
   return best;
 }
@@ -451,6 +463,16 @@ function walk(k, dir, len) {
   return nodes;
 }
 const EX = { list: null, dist: 0, split: -1 };           // exits at the next split ahead
+// A ground road running right under a highway looks white on the game map too: not a ramp.
+function underHighway(k) {
+  if (UP[k] || RG.C[k] === 3) return false;
+  let yes = false;
+  RG.near(RG.X[k], RG.Y[k], 15, (j) => {
+    if (!yes && (UP[j] || RG.C[j] === 3) && Math.abs(Math.cos(RG.H[j] - RG.H[k])) > 0.8 &&
+      Math.hypot(RG.X[j] - RG.X[k], RG.Y[j] - RG.Y[k]) < 15 && (isNaN(Z[j]) || isNaN(Z[k]) || Z[j] - Z[k] > 4)) yes = true;
+  });
+  return yes;
+}
 function updateRamp(c, now) {
   const [x, y] = c.pos;
   if (now - RAMP.last < 250) return;
@@ -464,7 +486,7 @@ function updateRamp(c, now) {
   if (k < 0) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
   const dir = Math.cos(RG.H[k] - c.yaw) >= 0 ? 1 : -1;
   // Only on highways, bridges and their ramps (several exits); not on city streets.
-  if (!HWN[k]) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
+  if (!HWN[k] || underHighway(k)) { if (!keep) { RAMP.pts = null; EX.list = null; } return; }
   const fwd = walk(k, dir, 2500);
   updateExits(fwd);
   if (keep && now - RAMP.made < 4000) return;
